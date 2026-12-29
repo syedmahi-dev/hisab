@@ -4,9 +4,9 @@
 
 **Privacy-first, 100% offline Android expense tracker for bKash, Nagad, and Rocket.**
 
-Turn wallet SMS and app payment notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
+Turn wallet and bank SMS/notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -28,9 +28,9 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
 ## Features
 
 - **Automatic Wallet Sync (Offline)**
-  - Reads **bKash** (`bKash`, `16247`), **Nagad** (`NAGAD`, `16167`), and **Rocket** (`Rocket`, `16216`) SMS locally via a minimal Kotlin Expo module.
-  - Optional **`NotificationListenerService`** captures push notifications from the **bKash**, **Nagad**, and **Rocket** Android apps (so in-app QR payments, Send Money, and Cash Out without telecom SMS are tracked going forward).
-  - Deduplicates by `(wallet, TrxID)`, skips OTPs/offers/failed payments and bKash `"is being reserved"` holds, and marks reversed/returned transactions automatically.
+  - Reads **bKash** (`bKash`, `16247`), **Nagad** (`NAGAD`, `16167`), **Rocket** (`Rocket`, `16216`), and **Bangladesh Banks** (**AB Bank**, **IBBL**, **BRAC Bank**, **City Bank**, **EBL**, **DBBL**, **Pubali**, **Sonali**, **MTB**, **UCB**, **Prime Bank**, **SCB**, **HSBC**, **SEBL**, **Bank Asia**, **Dhaka Bank**, **Trust Bank**, **IFIC**, **Jamuna**, **EXIM**, **Mercantile**, **One Bank**, **NRBC**, **Agrani**, **Janata**, **Rupali**) SMS locally via a minimal Kotlin Expo module.
+  - Optional **`NotificationListenerService`** captures push notifications from **bKash**, **Nagad**, **Rocket**, and major Bangladesh bank apps (**AB Direct**, **CellFin**, **Astha**, **Citytouch**, **Skybanking**, **NexusPay**, **MTB Smart**, **UNet**, **MyPrime**).
+  - Supports `Tk`, `BDT`, and `৳` amounts, `Avl Bal`, POS purchases, ATM withdrawals, NPSB/BEFTN/RTGS fund transfers, and salary credits while skipping OTPs, offers, failed payments, and bKash `"is being reserved"` holds.
 - **Exact Money Math**
   - All values are stored and aggregated in integer **paisa** (1 BDT = 100 paisa) — zero floating-point rounding drift.
   - Tracks manual cash entries funded from a Cash Out under their real spending category (e.g. `Food & dining`) and subtracts them from the `Cash out` bucket (`untracked`) so totals stay exact.
@@ -42,7 +42,8 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
   - Zero-dependency pure TypeScript Multinomial Naive Bayes model using word tokens and character 3–4-grams (English, Banglish, and Bangla Unicode).
   - Trains in **< 3 ms** on-device with no background services and virtually zero battery/CPU usage.
   - Automatically learns from your saved rules, labels, and custom categories.
-- **Adaptive Phone & Tablet UI**
+- **Adaptive Phone & Tablet UI + Fluid Animations**
+  - Fluid spring press feedback, damped sheet entrances, smooth `LayoutAnimation` expansion/filtering transitions, and gentle tab fade-ins.
   - Works seamlessly across narrow phones, tall phones, tablets, and both portrait & landscape orientations.
   - Supports light and dark system themes with hardware-accelerated frosted glass blur (`expo-blur` on Android 12+, clean translucent fallback on older devices).
   - Color discipline: **pink** is bKash, **orange** is Nagad, **violet** is Rocket, and everything else stays neutral.
