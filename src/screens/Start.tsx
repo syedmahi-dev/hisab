@@ -2,7 +2,7 @@ import { Linking, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { monthName, monthKey } from '../format';
 import { Icon } from '../icons';
-import { useColors } from '../theme';
+import { iconTone, useColors } from '../theme';
 import { Button, Logo, Money, Panel, Step, T, Tile, useLayout } from '../ui';
 
 export function Welcome({ canRead, onAllow, onSkip }: { canRead: boolean; onAllow: () => void; onSkip: () => void }) {
@@ -41,13 +41,13 @@ export function Welcome({ canRead, onAllow, onSkip }: { canRead: boolean; onAllo
           <Panel
             style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, marginTop: -16, marginLeft: 34, backgroundColor: c.solid }}
           >
-            <Tile wallet="bkash">
-              <Icon name="basket" color={c.ink} />
+            <Tile tone={iconTone('basket', c.dark)}>
+              <Icon name="basket" color={iconTone('basket', c.dark).fg} />
             </Tile>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T medium>Shwapno</T>
               <T size={12.5} soft>
-                Today, 5:12 pm
+                Groceries · Today, 5:12 pm
               </T>
             </View>
             <Money paisa={54000} fit />
@@ -60,17 +60,10 @@ export function Welcome({ canRead, onAllow, onSkip }: { canRead: boolean; onAllo
           </T>
           <T soft>
             {canRead
-              ? 'Hisab turns your bKash, Nagad and Rocket messages into one clear list of money in and money out.'
+              ? 'Turns bKash, Nagad, Rocket & bank SMS into one clear ledger.'
               : 'Add entries by hand, or paste a wallet SMS. This phone does not let apps read messages.'}
           </T>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <Icon name="shield" size={19} color={c.soft} />
-            <View style={{ flex: 1 }}>
-              <T size={13.5} soft>
-                No account and no internet access. Nothing leaves this phone.
-              </T>
-            </View>
-          </View>
+          <View style={{ height: 4 }} />
           {canRead ? <Button onPress={onAllow}>Allow SMS access</Button> : <Button onPress={onSkip}>Start</Button>}
           {canRead && (
             <Button quiet onPress={onSkip}>
@@ -100,8 +93,8 @@ export function Blocked({ onRetry, onSkip }: { onRetry: () => void; onSkip: () =
       }}
     >
       <View style={{ width: '100%', maxWidth: tablet ? narrowMax : undefined, gap: 14 }}>
-        <Tile size={54}>
-          <Icon name="smsoff" size={26} color={c.ink} />
+        <Tile size={54} tone={iconTone('smsoff', c.dark)}>
+          <Icon name="smsoff" size={26} color={c.warning} />
         </Tile>
         <T size={27} medium>
           Android blocked SMS access
@@ -149,7 +142,7 @@ export function Reading({ done, total, oldest }: { done: number; total: number; 
             {total}
           </T>
           <T size={14} soft>
-            {oldest ? `wallet messages found, back to ${monthName(monthKey(oldest))}` : 'Looking for bKash, Nagad and Rocket'}
+            {oldest ? `wallet & bank messages found, back to ${monthName(monthKey(oldest))}` : 'Looking for bKash, Nagad, Rocket & bank SMS'}
           </T>
         </View>
         <Panel style={{ padding: 14, gap: 9 }}>
@@ -159,17 +152,6 @@ export function Reading({ done, total, oldest }: { done: number; total: number; 
           <T size={12.5} soft>
             {`${done} of ${total} saved`}
           </T>
-        </Panel>
-        <Panel style={{ padding: 7 }}>
-          {[68, 48, 70, 54, 62].map((width) => (
-            <View key={width} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
-              <Tile />
-              <View style={{ flex: 1, gap: 8 }}>
-                <View style={{ height: 11, width: `${width}%`, borderRadius: 6, backgroundColor: c.empty }} />
-                <View style={{ height: 8, width: `${width - 24}%`, borderRadius: 4, backgroundColor: c.empty }} />
-              </View>
-            </View>
-          ))}
         </Panel>
       </View>
     </View>
@@ -186,7 +168,7 @@ export function NoMessages({ onRetry, onAdd }: { onRetry: () => void; onAdd: () 
         <T size={20} medium>
           No receipts found
         </T>
-        <T soft>There are no messages from bKash, Nagad or Rocket on this phone.</T>
+        <T soft>There are no messages from bKash, Nagad, Rocket or banks on this phone.</T>
       </View>
       <Step n={1} title="Check your SIM" text="Is it the number you use for them?" />
       {xiaomi && <Step n={2} title="Turn on Service SMS" text="Open the app settings, then Other permissions." />}

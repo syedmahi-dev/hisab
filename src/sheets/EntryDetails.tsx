@@ -6,7 +6,7 @@ import type { Classifier } from '../classifier';
 import { type CustomCategory, Icon, resolveCategory } from '../icons';
 import { EntryTile, titleOf } from '../lists';
 import { type Entry, KIND_NAMES } from '../parser';
-import { useColors, WALLET_NAMES } from '../theme';
+import { iconTone, useColors, WALLET_NAMES } from '../theme';
 import { Button, Fact, Money, Panel, Sheet, T, Tap, WalletMark } from '../ui';
 
 type Props = {
@@ -40,24 +40,40 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
           <T size={14} soft>
             {titleOf(entry)}
           </T>
-          <Money paisa={entry.amount} size={31} sign={entry.direction === 'in' ? '+ ' : ''} strike={entry.returnedAt !== null} fit />
+          <Money
+            paisa={entry.amount}
+            size={31}
+            sign={entry.direction === 'in' ? '+ ' : ''}
+            color={entry.returnedAt !== null ? undefined : entry.direction === 'in' ? c.positive : undefined}
+            strike={entry.returnedAt !== null}
+            fit
+          />
         </View>
       </View>
 
       {why !== '' && (
-        <Panel style={{ padding: 14, borderRadius: 20 }}>
-          <T size={14}>{why}</T>
+        <Panel
+          style={{
+            padding: 14,
+            borderRadius: 20,
+            borderColor: 'transparent',
+            backgroundColor: entry.returnedAt !== null ? c.infoSoft : entry.maybeTwice ? c.warningSoft : c.fill,
+          }}
+        >
+          <T size={14} color={entry.returnedAt !== null ? c.info : entry.maybeTwice ? c.warning : c.ink}>
+            {why}
+          </T>
         </Panel>
       )}
 
       <Panel style={{ paddingHorizontal: 14, borderRadius: 20 }}>
-        <Fact first grow label="Category">
+        <Fact first grow label="Name & category">
           <Tap
-            label={`Change category, currently ${category.name}`}
+            label={`Change name or category, currently ${category.name}`}
             onPress={onClassify}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, flexShrink: 1 }}
           >
-            <Icon name={category.icon} size={16} color={c.ink} />
+            <Icon name={category.icon} size={16} color={iconTone(category.icon, c.dark).fg} />
             <T medium right lines={1}>
               {category.name}
             </T>
@@ -100,8 +116,10 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
               }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, flexShrink: 1 }}
             >
-              <T right lines={1}>{copied ? 'Copied' : entry.trxId}</T>
-              <Icon name="copy" size={18} color={c.ink} />
+              <T right lines={1} color={copied ? c.positive : c.ink}>
+                {copied ? 'Copied' : entry.trxId}
+              </T>
+              <Icon name={copied ? 'check' : 'copy'} size={18} color={copied ? c.positive : c.ink} />
             </Tap>
           </Fact>
         )}
@@ -126,9 +144,31 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
             </Button>
           </View>
           <View style={{ flex: 1 }}>
-            <Button quiet={!sure} icon="trash" onPress={() => (sure ? onDelete() : setSure(true))}>
-              {sure ? 'Yes, delete' : 'Delete'}
-            </Button>
+            {sure ? (
+              <Tap
+                label="Yes, delete"
+                onPress={onDelete}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 7,
+                  minHeight: 52,
+                  paddingHorizontal: 18,
+                  borderRadius: 26,
+                  backgroundColor: c.negative,
+                }}
+              >
+                <Icon name="trash" size={19} color="#FFFFFF" />
+                <T size={15.5} medium color="#FFFFFF">
+                  Yes, delete
+                </T>
+              </Tap>
+            ) : (
+              <Button quiet icon="trash" onPress={() => setSure(true)}>
+                Delete
+              </Button>
+            )}
           </View>
         </View>
       )}

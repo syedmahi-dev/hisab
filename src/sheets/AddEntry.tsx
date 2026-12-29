@@ -76,7 +76,7 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
     const text = (await Clipboard.getStringAsync()).trim();
     const read = readSms(text, Date.now());
     if (!read.amount || read.result === 'skip' || read.result === 'back') {
-      setError('Copy a bKash, Nagad or Rocket receipt first, then tap Paste SMS.');
+      setError('Copy a bKash, Nagad, Rocket or bank receipt first, then tap Paste SMS.');
       return;
     }
     if (read.trxId && entries.some((e) => e.trxId === read.trxId)) {
@@ -293,7 +293,7 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
 
       {error !== '' && (
         <View accessibilityLiveRegion="polite">
-          <T size={14} medium>
+          <T size={14} medium color={c.negative}>
             {error}
           </T>
         </View>

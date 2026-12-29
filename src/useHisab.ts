@@ -53,6 +53,7 @@ export function useHisab() {
   const [phase, setPhase] = useState<Phase>('starting');
   const [allowed, setAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
+  const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => db.getSetting('notif_dismissed') === '1');
   const [progress, setProgress] = useState({ done: 0, total: 0, oldest: 0 });
   const [data, setData] = useState(loadSnapshot);
   const busy = useRef(false);
@@ -148,6 +149,11 @@ export function useHisab() {
     phase,
     allowed,
     notifAllowed,
+    notifBannerDismissed,
+    dismissNotifBanner: () => {
+      db.setSetting('notif_dismissed', '1');
+      setNotifBannerDismissed(true);
+    },
     canRead,
     progress,
     check,

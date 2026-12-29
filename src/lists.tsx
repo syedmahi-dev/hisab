@@ -1,11 +1,11 @@
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clock, dayKey, dayTitle, money, monthKey, readable, shortDay, times } from './format';
 import type { Classifier } from './classifier';
 import { type CustomCategory, Icon, iconFor, type IconName, resolveCategory } from './icons';
 import type { Entry } from './parser';
-import { type Shares, useColors, WALLET_NAMES, WALLETS } from './theme';
+import { iconTone, type Shares, useColors, WALLET_NAMES, WALLETS } from './theme';
 import { animateLayout, Money, T, Tap, Tile, useLayout, WalletMark } from './ui';
 
 // Returned money and cash that was already counted as a cash out are not in any total.
@@ -205,14 +205,16 @@ export function EntryTile({
 }) {
   const c = useColors();
   const isNumber = (entry.kind === 'sent' || entry.kind === 'received') && !entry.category && /\d\d$/.test(entry.name);
+  const iconName = iconFor(entry, custom, classifier);
+  const tone = iconTone(iconName, c.dark);
   return (
-    <Tile wallet={entry.wallet} size={size}>
+    <Tile tone={isNumber ? undefined : tone} size={size}>
       {isNumber ? (
         <T size={Math.round(size * 0.35)} medium>
           {entry.name.slice(-2)}
         </T>
       ) : (
-        <Icon name={iconFor(entry, custom, classifier)} size={Math.round(size * 0.54)} color={c.ink} />
+        <Icon name={iconName} size={Math.round(size * 0.54)} color={tone.fg} />
       )}
     </Tile>
   );
@@ -275,14 +277,20 @@ function EntryRow({
           </T>
         )}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-          {back ? <Icon name="cameback" size={14} color={c.soft} /> : <WalletMark wallet={entry.wallet} />}
+          {back ? <Icon name="cameback" size={14} color={c.info} /> : <WalletMark wallet={entry.wallet} />}
           <T size={12.5} soft lines={1}>
             {small}
           </T>
         </View>
       </View>
       <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '46%' }}>
-        <Money paisa={entry.amount} sign={entry.direction === 'in' ? '+ ' : ''} strike={back} fit />
+        <Money
+          paisa={entry.amount}
+          sign={entry.direction === 'in' ? '+ ' : ''}
+          color={back ? undefined : entry.direction === 'in' ? c.positive : undefined}
+          strike={back}
+          fit
+        />
         {right !== '' && (
           <T size={12.5} soft lines={1}>
             {right}
@@ -308,6 +316,11 @@ function GroupRow({
 }) {
   const c = useColors();
   const entry = item.entries[0];
+  const spin = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(spin, { toValue: open ? 1 : 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [open, spin]);
+  const tone = item.icon ? iconTone(item.icon, c.dark) : undefined;
   const meta =
     item.meta ??
     (item.percent === 0 && item.total === 0
@@ -319,9 +332,9 @@ function GroupRow({
       onPress={onPress}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, padding: 8, paddingLeft: 7 }}
     >
-      {item.icon ? (
-        <Tile>
-          <Icon name={item.icon} size={22} color={c.ink} />
+      {item.icon && tone ? (
+        <Tile tone={tone}>
+          <Icon name={item.icon} size={21} color={tone.fg} />
         </Tile>
       ) : (
         <EntryTile entry={entry} custom={custom} classifier={classifier} />
@@ -342,9 +355,9 @@ function GroupRow({
           {meta}
         </T>
       </View>
-      <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+      <Animated.View style={{ transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
         <Icon name="down" size={16} color={c.soft} />
-      </View>
+      </Animated.View>
     </Tap>
   );
 }

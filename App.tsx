@@ -6,11 +6,11 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as db from './src/db';
 import { monthKey } from './src/format';
-import { noShares, totals } from './src/lists';
 import { Home } from './src/screens/Home';
 import { MoneyList } from './src/screens/MoneyList';
 import { Blocked, Reading, Welcome } from './src/screens/Start';
@@ -20,21 +20,33 @@ import { Classify } from './src/sheets/Classify';
 import { Contact } from './src/sheets/Contact';
 import { EntryDetails } from './src/sheets/EntryDetails';
 import { Months } from './src/sheets/Months';
-import { useColors, WALLETS } from './src/theme';
-import { BlurTarget, Lights, type Tab, TabBar, TopScrim } from './src/ui';
+import { type ThemeMode, ThemeProvider, useColors } from './src/theme';
+import { BlurTarget, type Tab, TabBar, TopScrim } from './src/ui';
 import { type Open, type ScreenProps, useHisab } from './src/useHisab';
 
 SplashScreen.preventAutoHideAsync();
 
+function readTheme(): ThemeMode {
+  const saved = db.getSetting('theme');
+  return saved === 'light' || saved === 'dark' ? saved : 'system';
+}
+
 export default function App() {
   const [ready, error] = useFonts({ Geist_400Regular, Geist_500Medium, AnekBangla_500Medium });
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(readTheme);
+  const setThemeMode = (next: ThemeMode) => {
+    db.setSetting('theme', next);
+    setThemeModeState(next);
+  };
   useEffect(() => {
     if (ready || error) SplashScreen.hideAsync();
   }, [ready, error]);
   if (!ready && !error) return null;
   return (
     <SafeAreaProvider>
-      <Main />
+      <ThemeProvider mode={themeMode} setMode={setThemeMode}>
+        <Main />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
@@ -48,7 +60,7 @@ function Main() {
   const [sheet, setSheet] = useState<Open | null>(null);
   const [focusCategory, setFocusCategory] = useState<string | null | undefined>(undefined);
   const close = () => setSheet(null);
-  const { phase, entries, balances } = hisab;
+  const { phase, entries } = hisab;
 
   const tabFade = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -76,15 +88,8 @@ function Main() {
     return () => sub.remove();
   }, [sheet, phase, tab]);
 
-  const shares = useMemo(() => {
-    const s = noShares();
-    if (phase !== 'ready') return { ...s, bkash: 1, nagad: 1, rocket: 1 };
-    if (tab !== 'home') {
-      return totals(entries.filter((e) => e.direction === tab && (month === null || monthKey(e.time) === month))).shares;
-    }
-    for (const w of WALLETS) s[w] = balances[w]?.amount ?? 0;
-    return s;
-  }, [phase, tab, month, entries, balances]);
+  const shares = null;
+  void shares;
 
   const props: ScreenProps = {
     hisab,
@@ -102,9 +107,8 @@ function Main() {
   return (
     <BlurTarget.Provider value={target}>
       <View style={{ flex: 1, backgroundColor: c.base }}>
-        <StatusBar style="auto" />
+        <StatusBar style={c.dark ? 'light' : 'dark'} />
         <BlurTargetView ref={target} style={{ flex: 1, backgroundColor: c.base }}>
-          <Lights shares={shares} />
           {phase === 'welcome' && <Welcome canRead={hisab.canRead} onAllow={hisab.allow} onSkip={hisab.skip} />}
           {phase === 'blocked' && <Blocked onRetry={hisab.allow} onSkip={hisab.skip} />}
           {phase === 'reading' && <Reading {...hisab.progress} />}

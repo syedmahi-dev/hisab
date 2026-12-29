@@ -19,11 +19,11 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { digits, monthName } from './format';
 import { Icon, type IconName } from './icons';
 import type { Wallet } from './parser';
-import { type Shares, useColors } from './theme';
+import { useColors } from './theme';
 
 // ---------- Layout ----------
 
@@ -70,16 +70,20 @@ export function Money({
   paisa,
   size = 15,
   sign = '',
+  color,
   strike,
   fit,
 }: {
   paisa: number;
   size?: number;
   sign?: string;
+  color?: string;
   strike?: boolean;
   fit?: boolean;
 }) {
   const c = useColors();
+  const textColor = strike ? c.soft : (color ?? c.ink);
+  const symbolColor = strike ? c.soft : (color ?? c.soft);
   return (
     <Text
       maxFontSizeMultiplier={size > 30 ? 1.2 : 1.6}
@@ -87,7 +91,7 @@ export function Money({
       adjustsFontSizeToFit={fit || size > 30}
       minimumFontScale={size > 30 ? 0.55 : 0.68}
       style={{
-        color: strike ? c.soft : c.ink,
+        color: textColor,
         fontFamily: strike ? 'Geist_400Regular' : 'Geist_500Medium',
         fontSize: size,
         lineHeight: Math.round(size * (size > 20 ? 1.15 : 1.38)),
@@ -97,7 +101,7 @@ export function Money({
       }}
     >
       {sign}
-      <Text style={{ color: c.soft, fontFamily: 'AnekBangla_500Medium', fontSize: size * 0.74, letterSpacing: 0 }}>৳</Text>
+      <Text style={{ color: symbolColor, opacity: color ? 0.8 : 1, fontFamily: 'AnekBangla_500Medium', fontSize: size * 0.74, letterSpacing: 0 }}>৳</Text>
       {digits(paisa)}
     </Text>
   );
@@ -205,62 +209,6 @@ export function Glass({ children, radius, sheet, style }: GlassProps) {
   );
 }
 
-// ---------- Light behind the glass ----------
-
-const LIGHTS = [
-  ['bkash', 0.14, 0.15, '#FF4F93'],
-  ['nagad', 0.72, 0.03, '#FFA24D'],
-  ['rocket', 0.96, 0.38, '#8364FF'],
-] as const;
-const GlowCircle = Animated.createAnimatedComponent(Circle);
-
-function Light({ name, x, y, size }: { name: string; x: number; y: number; size: number }) {
-  const targetR = Math.max(1, size);
-  const targetOpacity = size > 0 ? 1 : 0;
-  const r = useRef(new Animated.Value(targetR)).current;
-  const opacity = useRef(new Animated.Value(targetOpacity)).current;
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(r, { toValue: targetR, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-      Animated.timing(opacity, { toValue: targetOpacity, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-    ]).start();
-  }, [r, opacity, targetR, targetOpacity]);
-  return <GlowCircle cx={x} cy={y} r={r} opacity={opacity} fill={`url(#${name})`} />;
-}
-
-// Each wallet has one light. It grows with that wallet's share of the money on the screen.
-export function Lights({ shares }: { shares: Shares }) {
-  const c = useColors();
-  const { width, height } = useWindowDimensions();
-  if (width <= 0 || height <= 0) return null;
-  const total = shares.bkash + shares.nagad + shares.rocket;
-  const scale = Math.min(1.65, Math.max(1, width / 440));
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Svg width={width} height={height}>
-        <Defs>
-          {LIGHTS.map(([name, , , color]) => (
-            <RadialGradient key={name} id={name} cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
-              <Stop offset="0" stopColor={color} stopOpacity={c.glow} />
-              <Stop offset="0.5" stopColor={color} stopOpacity={c.glow * 0.62} />
-              <Stop offset="1" stopColor={color} stopOpacity={0} />
-            </RadialGradient>
-          ))}
-        </Defs>
-        {LIGHTS.map(([name, x, y]) => (
-          <Light
-            key={name}
-            name={name}
-            x={width * x}
-            y={height * y}
-            size={shares[name] > 0 && total > 0 ? (110 + 160 * Math.sqrt(shares[name] / total)) * scale : 0}
-          />
-        ))}
-      </Svg>
-    </View>
-  );
-}
-
 // ---------- Small parts ----------
 
 const MARKS: Record<Wallet, string> = {
@@ -281,34 +229,21 @@ export function WalletMark({ wallet, size = 8 }: { wallet: Wallet; size?: number
   );
 }
 
-export function Tile({ wallet, size = 40, children }: { wallet?: Wallet; size?: number; children?: ReactNode }) {
+export function Tile({ tone, size = 40, children }: { tone?: { fg: string; bg: string }; size?: number; children?: ReactNode }) {
   const c = useColors();
-  const lit = wallet && wallet !== 'cash' && wallet !== 'bank' ? c[wallet] : null;
   return (
     <View
       style={{
         width: size,
         height: size,
         borderRadius: size / 3,
-        borderWidth: 1,
+        borderWidth: tone ? 0 : 1,
         borderColor: c.edge,
-        backgroundColor: c.tile,
+        backgroundColor: tone ? tone.bg : c.tile,
         alignItems: 'center',
         justifyContent: 'center',
-        overflow: 'hidden',
       }}
     >
-      {lit && size > 0 && (
-        <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
-          <Defs>
-            <RadialGradient id="lit" cx="84%" cy="92%" r="78%" fx="84%" fy="92%">
-              <Stop offset="0" stopColor={lit} stopOpacity={0.7} />
-              <Stop offset="1" stopColor={lit} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <Rect width={size} height={size} fill="url(#lit)" />
-        </Svg>
-      )}
       {children}
     </View>
   );
@@ -411,27 +346,50 @@ export function Chips<V extends string>({ options, value, onChange }: ChipsProps
   );
 }
 
-export function Banner(props: { icon: IconName; title: string; text: string; action: string; onPress: () => void }) {
+export function Banner(props: {
+  icon: IconName;
+  title: string;
+  text: string;
+  action: string;
+  tone?: 'warning' | 'info';
+  onPress: () => void;
+  onDismiss?: () => void;
+}) {
   const c = useColors();
+  const tileTone =
+    props.tone === 'warning'
+      ? { fg: c.warning, bg: c.warningSoft }
+      : props.tone === 'info'
+        ? { fg: c.info, bg: c.infoSoft }
+        : undefined;
   return (
     <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 22 }}>
       <View style={{ flexShrink: 0 }}>
-        <Tile size={38}>
-          <Icon name={props.icon} size={20} color={c.ink} />
+        <Tile size={38} tone={tileTone}>
+          <Icon name={props.icon} size={19} color={tileTone?.fg ?? c.ink} />
         </Tile>
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <T size={14} medium>
           {props.title}
         </T>
-        <T size={13} soft>
+        <T size={12.5} soft lines={2}>
           {props.text}
         </T>
       </View>
-      <View style={{ flexShrink: 0 }}>
+      <View style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         <Button small onPress={props.onPress}>
           {props.action}
         </Button>
+        {props.onDismiss && (
+          <Tap
+            label={`Dismiss ${props.title}`}
+            onPress={props.onDismiss}
+            style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon name="close" size={16} color={c.soft} />
+          </Tap>
+        )}
       </View>
     </Panel>
   );

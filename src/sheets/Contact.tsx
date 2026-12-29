@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Linking, View } from 'react-native';
 import { developer } from '../developer';
 import { Icon, type IconName } from '../icons';
-import { useColors } from '../theme';
-import { Panel, Sheet, T, Tap, Tile } from '../ui';
+import { type ThemeMode, useColors, useThemeMode } from '../theme';
+import { Chips, Panel, Sheet, T, Tap, Tile } from '../ui';
 
 const short = (link: string) => link.replace(/^https?:\/\/(www\.)?/, '');
 const ROWS: { icon: IconName; title: string; text: string; link: string }[] = [
@@ -14,8 +14,15 @@ const ROWS: { icon: IconName; title: string; text: string; link: string }[] = [
   { icon: 'globe', title: 'Website', text: short(developer.website), link: developer.website },
 ];
 
+const THEMES: readonly (readonly [ThemeMode, string])[] = [
+  ['system', 'System'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+];
+
 export function Contact({ onClose }: { onClose: () => void }) {
   const c = useColors();
+  const { mode, setMode } = useThemeMode();
   const [error, setError] = useState('');
   const initials = developer.name
     .split(' ')
@@ -32,14 +39,35 @@ export function Contact({ onClose }: { onClose: () => void }) {
             {initials}
           </T>
         </Tile>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={19} medium>
-            {developer.name}
-          </T>
-          <T size={14} soft>
-            {developer.about}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <T size={19} medium>
+              {developer.name}
+            </T>
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: c.positiveSoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Icon name="check" size={12} color={c.positive} />
+            </View>
+          </View>
+          <T size={13.5} soft>
+            {`${developer.about} · Works offline`}
           </T>
         </View>
+      </View>
+
+      <View style={{ gap: 6, paddingHorizontal: 4 }}>
+        <T size={13} soft>
+          Appearance
+        </T>
+        <Chips options={THEMES} value={mode} onChange={setMode} />
       </View>
 
       {rows.length > 0 && (
@@ -67,15 +95,16 @@ export function Contact({ onClose }: { onClose: () => void }) {
           ))}
         </Panel>
       )}
-      {error !== '' && <T size={14}>{error}</T>}
+      {error !== '' && (
+        <T size={14} color={c.negative}>
+          {error}
+        </T>
+      )}
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6 }}>
-        <Icon name="shield" size={19} color={c.soft} />
-        <View style={{ flex: 1 }}>
-          <T size={13} soft>
-            {`Hisab ${developer.version}. No account and no internet access. Your messages stay on this phone.`}
-          </T>
-        </View>
+      <View style={{ paddingHorizontal: 6 }}>
+        <T size={12.5} soft>
+          {`Hisab ${developer.version}`}
+        </T>
       </View>
     </Sheet>
   );
