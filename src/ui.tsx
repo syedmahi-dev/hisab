@@ -111,9 +111,9 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 
 export function animateLayout() {
   LayoutAnimation.configureNext({
-    duration: 240,
+    duration: 200,
     create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
-    update: { type: LayoutAnimation.Types.spring, springDamping: 0.86 },
+    update: { type: LayoutAnimation.Types.easeInEaseOut },
     delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
   });
 }
@@ -133,8 +133,12 @@ type TapProps = {
 
 export function Tap({ children, onPress, label, selected, disabled, style }: TapProps) {
   const scale = useRef(new Animated.Value(1)).current;
-  const press = (toValue: number) => {
-    Animated.spring(scale, { toValue, speed: 36, bounciness: 4, useNativeDriver: true }).start();
+  const opacity = useRef(new Animated.Value(1)).current;
+  const press = (toScale: number, toOpacity: number) => {
+    Animated.parallel([
+      Animated.spring(scale, { toValue: toScale, speed: 36, bounciness: 4, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: toOpacity, duration: 90, useNativeDriver: true }),
+    ]).start();
   };
   return (
     <AnimatedPressable
@@ -144,15 +148,12 @@ export function Tap({ children, onPress, label, selected, disabled, style }: Tap
       disabled={disabled}
       onPress={onPress}
       onPressIn={() => {
-        if (!disabled) press(0.975);
+        if (!disabled) press(0.975, 0.72);
       }}
       onPressOut={() => {
-        if (!disabled) press(1);
+        if (!disabled) press(1, 1);
       }}
-      style={({ pressed }) => [
-        style,
-        { opacity: disabled ? 0.35 : pressed ? 0.72 : 1, transform: [{ scale }] },
-      ]}
+      style={[style, { opacity: disabled ? 0.35 : opacity, transform: [{ scale }] }]}
     >
       {children}
     </AnimatedPressable>
@@ -257,17 +258,16 @@ const MARKS: Record<Wallet, string> = {
   bkash: 'M0 5A5 5 0 1 0 10 5A5 5 0 1 0 0 5Z',
   nagad: 'M2.6 0.6H7.4A2 2 0 0 1 9.4 2.6V7.4A2 2 0 0 1 7.4 9.4H2.6A2 2 0 0 1 0.6 7.4V2.6A2 2 0 0 1 2.6 0.6Z',
   rocket: 'M5 0L10 5L5 10L0 5Z',
-  bank: 'M5 0.6L9.4 3.4H0.6ZM1.2 4.6H8.8V8.4H1.2ZM0.4 9.2H9.6',
+  bank: 'M5 0.5L9.2 3V7L5 9.5L0.8 7V3Z',
   cash: 'M1.2 5A3.8 3.8 0 1 0 8.8 5A3.8 3.8 0 1 0 1.2 5Z',
 };
 
 export function WalletMark({ wallet, size = 8 }: { wallet: Wallet; size?: number }) {
   const c = useColors();
   const ring = wallet === 'cash';
-  const stroke = wallet === 'cash' ? c.cash : wallet === 'bank' ? c.bank : 'none';
   return (
     <Svg width={size} height={size} viewBox="0 0 10 10">
-      <Path d={MARKS[wallet]} fill={ring ? 'none' : c[wallet]} stroke={stroke} strokeWidth={ring ? 2.4 : wallet === 'bank' ? 1 : 0} />
+      <Path d={MARKS[wallet]} fill={ring ? 'none' : c[wallet]} stroke={ring ? c.cash : 'none'} strokeWidth={2.4} />
     </Svg>
   );
 }
