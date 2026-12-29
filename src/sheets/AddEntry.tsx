@@ -25,6 +25,7 @@ const PLACES: readonly (readonly [Wallet, string])[] = [
   ['bkash', WALLET_NAMES.bkash],
   ['nagad', WALLET_NAMES.nagad],
   ['rocket', WALLET_NAMES.rocket],
+  ['bank', WALLET_NAMES.bank],
 ];
 
 // Android asks for the day first and then the time. A future time is not allowed.

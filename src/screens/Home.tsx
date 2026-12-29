@@ -95,8 +95,8 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
       {canRead && !hisab.notifAllowed && (
         <Banner
           icon="chat"
-          title="Catch bKash App payments"
-          text="Turn on notification access for in-app QR & Send Money."
+          title="Catch app payments"
+          text="Turn on notification access for bKash, Nagad, Rocket & banks."
           action="Turn on"
           onPress={hisab.openNotifSettings}
         />

@@ -61,6 +61,15 @@ class WalletNotificationListener : NotificationListenerService() {
       "com.bKash.customerapp" to "bKash",
       "com.konasl.nagad" to "Nagad",
       "com.dbbl.mbs.apps.main" to "Rocket",
+      "com.abbank.abdirect" to "AB BANK",
+      "com.ibbl.cellfin" to "IBBL",
+      "com.bracbank.astha" to "BRAC BANK",
+      "com.thecitybank.citytouch" to "CITY BANK",
+      "com.ebl.skybanking" to "EBL",
+      "com.dbbl.nexus.pay" to "DBBL",
+      "com.mtb.smartbanking" to "MTB",
+      "com.ucb.unet" to "UCB",
+      "com.primebank.myprime" to "PRIME BANK",
     )
 
     @Volatile

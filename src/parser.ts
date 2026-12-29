@@ -1,7 +1,7 @@
 // Turns wallet SMS into entries. No imports here, so the tests run on a computer without a phone.
 // Money is always in paisa (1 taka = 100 paisa), so totals are exact.
 
-export type Wallet = 'bkash' | 'nagad' | 'rocket' | 'cash';
+export type Wallet = 'bkash' | 'nagad' | 'rocket' | 'bank' | 'cash';
 export type Direction = 'in' | 'out';
 export type Kind = 'sent' | 'payment' | 'cashout' | 'received' | 'cashin' | 'other';
 
@@ -64,28 +64,57 @@ const SENDERS: Record<string, Wallet> = {
   rocket: 'rocket',
   '16216': 'rocket',
 };
-export const SENDER_NAMES = Object.keys(SENDERS);
-export const walletOf = (sender: string): Wallet | null => SENDERS[sender.trim().toLowerCase()] ?? null;
+const BANK_QUERIES = [
+  '%bank%',
+  'ibbl',
+  'ebl',
+  'dbbl',
+  'pubali',
+  'sonali',
+  'mtb',
+  'ucb',
+  'scb',
+  'hsbc',
+  'sebl',
+  'ific',
+  'agrani',
+  'janata',
+  'rupali',
+  'citytouch',
+  'cellfin',
+  'nexuspay',
+];
+const BANK_SENDER_RE =
+  /\b(?:ab\s*bank|ibbl|islami\s*bank|brac\s*bank|bracbank|city\s*bank|citybank|citytouch|ebl|eastern\s*bank|dbbl|dutch[\s-]*bangla|pubali|sonali|mtb|ucb|prime\s*bank|primebank|scb|hsbc|sebl|bank\s*asia|bankasia|dhaka\s*bank|dhakabank|trust\s*bank|ific|jamuna\s*bank|exim\s*bank|mercantile|one\s*bank|nrbc?|agrani|janata|rupali|cellfin|nexuspay)\b/i;
 
-const TK = String.raw`Tk\.?\s*(\d[\d,]*(?:\.\d+)?)`;
+export const SENDER_NAMES = [...Object.keys(SENDERS), ...BANK_QUERIES];
+export const walletOf = (sender: string): Wallet | null => {
+  const clean = sender.trim().toLowerCase();
+  return SENDERS[clean] ?? (BANK_SENDER_RE.test(clean) ? 'bank' : null);
+};
+
+const TK = String.raw`(?:Tk\.?|BDT|৳)\s*(\d[\d,]*(?:\.\d+)?)`;
 const ANY_AMOUNT = new RegExp(TK, 'i');
 const AMOUNT_LINE = new RegExp(String.raw`Amount\s*:?\s*` + TK, 'i');
 const FEE = new RegExp(String.raw`\b(?:Fee|Charge)\s*:?\s*` + TK, 'i');
-const BALANCE = /\bBal(?:ance)?\b\s*:?\s*(?:Tk\.?\s*)?(\d[\d,]*(?:\.\d+)?)/i;
+const BALANCE = /\b(?:Avl\.?\s*)?Bal(?:ance)?\b\s*:?\s*(?:(?:Tk\.?|BDT|৳)\s*)?(\d[\d,]*(?:\.\d+)?)/i;
 const TRX_ID = /T(?:rx|xn)\s?ID\s*:?\s*([A-Z0-9]{6,})/i;
 
 // From the first of these words on, the SMS only gives extra details.
 // I can type anything after "Ref", so that part never decides what the message means.
-const DETAILS = /\b(?:Ref|Fee|Charge|Comm|Balance|Bal|NetBal)\b|T(?:rx|xn)\s?ID/i;
+const DETAILS = /\b(?:Ref|Fee|Charge|Comm|Balance|Bal|NetBal|Avl)\b|T(?:rx|xn)\s?ID/i;
 const CAME_BACK = /\b(?:reversed|returned|refunded)\b/i;
 const FAILED = /\b(?:failed|unsuccessful|declined|cancell?ed)\b/i;
 const RESERVED = /\bis\s+being\s+reserved\b/i;
+const OTP = /\b(?:otp|verification\s+code|one[\s-]?time\s+password|pin\s+code|login\s+code)\b/i;
 const SPECIAL = /cashback|remittance|incentive|deposit|refund|interest|salary/i;
 const PHONE = /01\d{9}/;
 const RECHARGED = /(?:for|to|mobile|number|no)\s*:?\s*([\d*X]{8,})/i;
 const BEFORE_SUCCESSFUL = /(?<![A-Za-z])(?:to|from)\s+(.+?)\s+(?:is\s+)?successful/i;
 const AFTER_TO =
-  /(?<![A-Za-z])(?:to|from)\s+(?:A\/C\s*:?\s*)?["“]?\s*(.+?)\s*["”]?\s*(?=\bTk|\bID\b|\bBill\b|\bFee\b|\bComm\b|\bYour\b|\bBalance\b|Txn|Trx|[,;\n]|$)/i;
+  /(?<![A-Za-z])(?:to|from)\s+(?:A\/C\s*:?\s*)?["“]?\s*(.+?)\s*["”]?\s*(?=\bTk|\bBDT|\bID\b|\bBill\b|\bFee\b|\bComm\b|\bYour\b|\bAvl\b|\bBalance\b|Txn|Trx|[,;\n]|$)/i;
+const AT_PLACE =
+  /\bat\s+(.+?)(?=\s+on\s+\d|\s+(?:Avl|Bal|Tk|BDT|from|A\/C|Ref|Trx|Txn)|[.,;\n]|$)/i;
 const LAST_FROM = /^[\s\S]*\bfrom\s+(.+?)(?:\s+(?:is\s+)?successful)?\.?\s*$/i;
 
 type Type = 'recharge' | 'in' | 'cashout' | 'sent' | 'payment';
@@ -93,10 +122,10 @@ type Type = 'recharge' | 'in' | 'cashout' | 'sent' | 'payment';
 // The first match wins, so the order matters.
 const TYPES: [Type, RegExp][] = [
   ['recharge', /recharge|top[\s-]?up/i],
-  ['in', /received|credited|cashback|refund|add\s+money|cash[\s-]?in\b/i],
-  ['cashout', /cash[\s-]?out|withdraw/i],
-  ['sent', /send\s?money|money\s+sent|\bsent\b|transfer/i],
-  ['payment', /payment|\bpaid\b|\bbill\b|purchase|merchant/i],
+  ['in', /received|credited|deposited|cashback|refund|add\s+money|cash[\s-]?in\b|salary/i],
+  ['cashout', /cash[\s-]?out|withdraw|\batm\b/i],
+  ['sent', /send\s?money|money\s+sent|\bsent\b|fund\s+transfer|\btransfer\b|\bnpsb\b|\bbeftn\b|\brtgs\b/i],
+  ['payment', /payment|\bpaid\b|\bbill\b|purchase|merchant|\bpos\b|e-?com/i],
 ];
 const typeOf = (words: string): Type | null => TYPES.find(([, rule]) => rule.test(words))?.[0] ?? null;
 
@@ -185,7 +214,14 @@ function describe(type: Type, text: string, main: string): Pick<Sms, 'direction'
       : type === 'cashout'
         ? 'Uddokta|Agent'
         : 'Merchant Name|Merchant|Biller Name|Biller|Receiver|To';
-  const raw = line(text, keys) ?? BEFORE_SUCCESSFUL.exec(text)?.[1] ?? AFTER_TO.exec(text)?.[1] ?? '';
+  const atmPlace = type === 'cashout' ? /\batm\s+at\s+(.+?)(?=\s+on\s+\d|\s+(?:Avl|Bal|Tk|BDT|from|A\/C|Ref|Trx|Txn)|[.,;\n]|$)/i.exec(text)?.[1] : undefined;
+  const raw =
+    line(text, keys) ??
+    atmPlace ??
+    BEFORE_SUCCESSFUL.exec(text)?.[1] ??
+    AFTER_TO.exec(text)?.[1] ??
+    AT_PLACE.exec(text)?.[1] ??
+    '';
   const number = type === 'payment' ? undefined : PHONE.exec(raw)?.[0];
   const unknown = type === 'payment' && /loan/i.test(main) ? 'Loan repayment' : KIND_NAMES[type];
   return { direction: 'out', kind: type, name: number ?? (cleanName(raw) || unknown), note: '' };
@@ -211,13 +247,15 @@ export function readSms(body: string, received: number): Sms {
   const cut = text.search(DETAILS);
   const main = cut < 0 ? text : text.slice(0, cut);
   if (CAME_BACK.test(main)) return { ...sms, result: 'back' };
-  if (FAILED.test(main) || RESERVED.test(main)) return sms;
+  if (FAILED.test(main) || RESERVED.test(main) || OTP.test(text)) return sms;
 
   const end = first.index + first[0].length;
   const type = typeOf(text.slice(0, first.index).trim() || text.slice(end, end + 40)) ?? typeOf(main);
   const confirmedRecharge = type === 'recharge' && /\b(?:was\s+)?successful\b/i.test(main);
-  // Offers and codes have no transaction ID. Cashback has balance; some recharge confirmations have neither.
-  if (!sms.trxId && !(type === 'in' && sms.balance !== null) && !confirmedRecharge) return sms;
+  const isBankAlert =
+    sms.balance !== null && /\b(?:a\/c|account|card|debited|credited|withdrawn|deposited)\b/i.test(text);
+  // Offers and codes have no transaction ID. Cashback/bank alerts have balance; some recharge confirmations have neither.
+  if (!sms.trxId && !(type === 'in' && sms.balance !== null) && !confirmedRecharge && !isBankAlert) return sms;
   if (!type) return { ...sms, result: 'check' };
   const described = describe(type, text, main);
   return { ...sms, result: 'entry', ...described, note: described.note || refIn(text) };
@@ -288,6 +326,9 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       kind = m.choice as Kind;
       direction = kind === 'received' ? 'in' : 'out';
       name = KIND_NAMES[kind];
+    }
+    if (wallet === 'bank' && name === 'Payment' && m.sender.trim()) {
+      name = `${m.sender.trim()} Payment`;
     }
     seen.add(key);
     const id = `s${m.id}`;

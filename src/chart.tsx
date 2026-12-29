@@ -27,7 +27,7 @@ export function barsFor(entries: Entry[], month: number | null): Bar[] {
   return bars;
 }
 
-const sum = (s: Shares) => s.bkash + s.nagad + s.rocket + s.cash;
+const sum = (s: Shares) => s.bkash + s.nagad + s.rocket + s.bank + s.cash;
 
 function Stack({ parts, max, room, up }: { parts: Shares; max: number; room: number; up: boolean }) {
   const c = useColors();
