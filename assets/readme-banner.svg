@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" fill="none">
+  <defs>
+    <clipPath id="card-clip">
+      <rect x="0" y="0" width="1200" height="360" rx="32" />
+    </clipPath>
+    <radialGradient id="glow-bkash" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF4F93" stop-opacity="0.46" />
+      <stop offset="55%" stop-color="#FF4F93" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FF4F93" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow-nagad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFA24D" stop-opacity="0.42" />
+      <stop offset="55%" stop-color="#FFA24D" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#FFA24D" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow-rocket" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8364FF" stop-opacity="0.44" />
+      <stop offset="55%" stop-color="#8364FF" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#8364FF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="surface-sheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.01" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.03" />
+    </linearGradient>
+    <linearGradient id="border-fade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.20" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.16" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#card-clip)">
+    <!-- Base dark canvas -->
+    <rect width="1200" height="360" fill="#0C0F18" />
+
+    <!-- Ambient wallet glows -->
+    <circle cx="190" cy="115" r="290" fill="url(#glow-bkash)" />
+    <circle cx="850" cy="30" r="270" fill="url(#glow-nagad)" />
+    <circle cx="1060" cy="285" r="300" fill="url(#glow-rocket)" />
+
+    <!-- Subtle glass sheen -->
+    <rect width="1200" height="360" fill="url(#surface-sheen)" />
+
+    <!-- Left glass icon tile with Hisab 3-pill mark -->
+    <rect x="88" y="88" width="184" height="184" rx="48" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" stroke-width="1.5" />
+    <g transform="translate(116, 116) scale(2.2857) translate(-26, -26)">
+      <rect x="28" y="50" width="20" height="28" rx="10" fill="#FFA24D" />
+      <rect x="44" y="30" width="20" height="48" rx="10" fill="#FF4F93" fill-opacity="0.88" />
+      <rect x="60" y="40" width="20" height="38" rx="10" fill="#7C5CFF" fill-opacity="0.88" />
+    </g>
+
+    <!-- Title & tagline -->
+    <text x="316" y="156" fill="#F3F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="68" font-weight="700" letter-spacing="-2.4">Hisab</text>
+    <text x="318" y="198" fill="#A6AEBE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="-0.3">100% offline finance ledger for Bangladesh</text>
+
+    <!-- Glassmorphic capability pills -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="500">
+      <!-- bKash -->
+      <rect x="316" y="232" width="96" height="38" rx="19" fill="rgba(255,255,255,0.075)" stroke="rgba(255,255,255,0.15)" stroke-width="1" />
+      <circle cx="337" cy="251" r="5" fill="#FF5FA2" />
+      <text x="350" y="256" fill="#F3F5F9">bKash</text>
+
+      <!-- Nagad -->
+      <rect x="424" y="232" width="98" height="38" rx="19" fill="rgba(255,255,255,0.075)" stroke="rgba(255,255,255,0.15)" stroke-width="1" />
+      <rect x="440" y="246" width="10" height="10" rx="2.5" fill="#FFA24D" />
+      <text x="458" y="256" fill="#F3F5F9">Nagad</text>
+
+      <!-- Rocket -->
+      <rect x="534" y="232" width="102" height="38" rx="19" fill="rgba(255,255,255,0.075)" stroke="rgba(255,255,255,0.15)" stroke-width="1" />
+      <path d="M555 245L561 251L555 257L549 251Z" fill="#9B82FF" />
+      <text x="569" y="256" fill="#F3F5F9">Rocket</text>
+
+      <!-- 26+ BD Banks -->
+      <rect x="648" y="232" width="146" height="38" rx="19" fill="rgba(255,255,255,0.075)" stroke="rgba(255,255,255,0.15)" stroke-width="1" />
+      <path d="M669 245.5L674 248.3V253.7L669 256.5L664 253.7V248.3Z" fill="#B0BACB" />
+      <text x="683" y="256" fill="#F3F5F9">26+ BD Banks</text>
+
+      <!-- Zero Internet -->
+      <rect x="806" y="232" width="140" height="38" rx="19" fill="rgba(255,255,255,0.11)" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+      <path d="M827 244.5L833 246.8V251.5C833 255.1 830.5 257.9 827 259.2C823.5 257.9 821 255.1 821 251.5V246.8Z" fill="none" stroke="#F3F5F9" stroke-width="1.5" stroke-linejoin="round" />
+      <path d="M824.3 251.8L826.2 253.7L829.8 249.8" fill="none" stroke="#F3F5F9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="841" y="256" fill="#F3F5F9">Zero Internet</text>
+    </g>
+
+    <!-- Subtle top-right author badge -->
+    <g>
+      <rect x="976" y="34" width="188" height="34" rx="17" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+      <text x="1070" y="56" text-anchor="middle" fill="#A6AEBE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500">by <tspan fill="#F3F5F9">Syed Mahi</tspan></text>
+    </g>
+
+    <!-- Card border -->
+    <rect x="0.75" y="0.75" width="1198.5" height="358.5" rx="31.25" stroke="url(#border-fade)" stroke-width="1.5" />
+  </g>
+</svg>

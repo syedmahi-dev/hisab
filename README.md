@@ -1,8 +1,10 @@
 <div align="center">
 
-# Hisab
+<img src="assets/readme-banner.svg" alt="Hisab — 100% offline finance ledger for Bangladesh" width="100%" />
 
-**Privacy-first, 100% offline Android expense tracker for bKash, Nagad, and Rocket.**
+<br />
+
+**Privacy-first, 100% offline Android expense tracker for bKash, Nagad, Rocket, Bangladesh Banks, and Cash.**
 
 Turn wallet and bank SMS/notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
 
@@ -158,6 +160,24 @@ hisab/
 
 ---
 
+## Brand & Design System
+
+Hisab uses a strict **one-color-one-wallet** rule across charts, glows, tiles, and badges so every taka is immediately traceable at a glance. Everything else stays neutral slate.
+
+| Source | Mark | Light Mode | Dark Mode | Role |
+| :--- | :---: | :---: | :---: | :--- |
+| **bKash** | ● Circle | `#E8317F` | `#FF5FA2` | Telecom SMS & push receipts |
+| **Nagad** | ■ Rounded square | `#E57200` | `#FFA24D` | Telecom SMS & push receipts |
+| **Rocket** | ◆ Diamond | `#7A5AF8` | `#9B82FF` | Telecom SMS & push receipts |
+| **Bank** | ⬡ Hexagon | `#5E6B80` | `#B0BACB` | 26+ BD banks & banking apps |
+| **Cash** | ○ Ring | `#7C8598` | `#98A1B3` | Manual cash entries |
+
+- **Logo mark:** Three overlapping rounded pills in Nagad orange (`#FFA24D`), bKash pink (`#FF4F93`), and Rocket violet (`#7C5CFF`) on `#0C0F18` — representing unified local balances.
+- **Typography:** [`Geist`](https://vercel.com/font) (`400`, `500`) with tabular numerals for amounts and [`Anek Bangla`](https://fonts.google.com/specimen/Anek+Bangla) (`500`) for crisp `৳` currency glyphs.
+- **Surfaces:** Hardware-accelerated frosted glass (`expo-blur` `RenderEffect` on Android 12+) layered over wallet-weighted ambient radial lights, with a translucent fallback on older devices.
+
+---
+
 ## Testing
 
 ```bash
@@ -179,6 +199,16 @@ Covers bKash, Nagad, and Rocket SMS parsing, bKash reservation-hold filtering, c
 
 ## Author
 
-**Syed Mahi**
-- Email: [info@syedmahi.me](mailto:info@syedmahi.me)
-- Website: [syedmahi.me](https://syedmahi.me)
+<div align="center">
+
+**Syed Mahi** · Creator of Hisab
+
+[![Website](https://img.shields.io/badge/syedmahi.me-0C0F18?style=flat-square&logo=safari&logoColor=FFFFFF)](https://syedmahi.me)
+[![Email](https://img.shields.io/badge/info%40syedmahi.me-FF5FA2?style=flat-square&logo=gmail&logoColor=FFFFFF)](mailto:info@syedmahi.me)
+[![GitHub](https://img.shields.io/badge/%40syedmahi--dev-181717?style=flat-square&logo=github&logoColor=FFFFFF)](https://github.com/syedmahi-dev)
+
+<br />
+
+<sub>Built by <strong>Syed Mahi</strong> · 100% offline, zero tracking, zero ads.</sub>
+
+</div>
