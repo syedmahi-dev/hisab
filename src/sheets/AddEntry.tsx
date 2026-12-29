@@ -2,6 +2,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Platform, ScrollView, Switch, TextInput, View } from 'react-native';
+import type { StatusNotice } from '../components/StatusIsland';
 import { clock, dayTitle, plain } from '../format';
 import { type CustomCategory, Icon, OUT_CATEGORIES } from '../icons';
 import { amountFrom, type Direction, type Entry, guessWallet, type Kind, KIND_NAMES, type Manual, readSms, type Wallet } from '../parser';
@@ -51,10 +52,11 @@ type Props = {
   customCategories: CustomCategory[];
   entries: Entry[];
   onSave: (entry: Manual, category?: string | null) => void;
+  onNotify?: (notice: Omit<StatusNotice, 'id'>) => void;
   onClose: () => void;
 };
 
-export function AddEntry({ edit, initialCategory, customCategories, entries, onSave, onClose }: Props) {
+export function AddEntry({ edit, initialCategory, customCategories, entries, onSave, onNotify, onClose }: Props) {
   const c = useColors();
   const [direction, setDirection] = useState<Direction>(edit?.direction ?? 'out');
   const [kind, setKind] = useState<Kind>(edit?.kind ?? 'payment');
@@ -77,11 +79,15 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
     const text = (await Clipboard.getStringAsync()).trim();
     const read = readSms(text, Date.now());
     if (!read.amount || read.result === 'skip' || read.result === 'back') {
-      setError('Copy a bKash, Nagad, Rocket or bank receipt first, then tap Paste SMS.');
+      const msg = 'Copy a bKash, Nagad, Rocket or bank receipt first, then tap Paste SMS.';
+      setError(msg);
+      onNotify?.({ kind: 'error', title: 'No valid receipt found', subtitle: 'Copy a wallet SMS first' });
       return;
     }
     if (read.trxId && entries.some((e) => e.trxId === read.trxId)) {
-      setError('This SMS is already in Hisab.');
+      const msg = 'This SMS is already in Hisab.';
+      setError(msg);
+      onNotify?.({ kind: 'warning', title: 'Already in Hisab', subtitle: read.trxId });
       return;
     }
     setError('');
@@ -94,6 +100,7 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
     setNote(read.note);
     setTime(read.time);
     setSms(text);
+    onNotify?.({ kind: 'success', title: 'SMS filled', subtitle: read.name || KIND_NAMES[read.kind] });
   }
 
   function save() {

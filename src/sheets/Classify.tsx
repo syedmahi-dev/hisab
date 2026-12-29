@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
+import type { StatusNotice } from '../components/StatusIsland';
 import { readable } from '../format';
 import {
   type CustomCategory,
@@ -11,7 +12,7 @@ import {
 } from '../icons';
 import { directionForKind, type Entry, type Kind, KIND_NAMES, type Rule } from '../parser';
 import { useColors } from '../theme';
-import { animateLayout, Button, Panel, Sheet, T, Tap } from '../ui';
+import { animateLayout, Button, Panel, Sheet, T, Tap, Toggle } from '../ui';
 
 const TYPE_OPTIONS: readonly (readonly ['auto' | Kind, string])[] = [
   ['auto', 'Auto'],
@@ -37,10 +38,11 @@ type Props = {
     kind: Kind | null;
     remember: boolean;
   }) => void;
+  onNotify?: (notice: Omit<StatusNotice, 'id'>) => void;
   onClose: () => void;
 };
 
-export function Classify({ entry, rule, customCategories, onAddCategory, onRenameCategory, onRemoveCategory, onSave, onClose }: Props) {
+export function Classify({ entry, rule, customCategories, onAddCategory, onRenameCategory, onRemoveCategory, onSave, onNotify, onClose }: Props) {
   const c = useColors();
   const original = readable(entry.rawName);
   const [label, setLabel] = useState(entry.name !== entry.rawName ? entry.name : (rule?.label ?? ''));
@@ -75,9 +77,11 @@ export function Classify({ entry, rule, customCategories, onAddCategory, onRenam
     if (editingCatId) {
       onRenameCategory(editingCatId, clean, newIcon);
       setEditingCatId(null);
+      onNotify?.({ kind: 'success', title: 'Category renamed', subtitle: clean });
     } else {
       const created = onAddCategory(clean, newIcon);
       setCategory(created.id);
+      onNotify?.({ kind: 'success', title: 'Category added', subtitle: clean });
     }
     setNewName('');
     setNewIcon('shop');
@@ -156,12 +160,11 @@ export function Classify({ entry, rule, customCategories, onAddCategory, onRenam
           <View style={{ flex: 1 }}>
             <T size={14}>{`Remember for all entries to ${original}`}</T>
           </View>
-          <Switch
-            accessibilityLabel={`Remember for all entries to ${original}`}
+          <Toggle
+            label={`Remember for all entries to ${original}`}
             value={remember}
-            onValueChange={setRemember}
-            trackColor={{ true: c.button, false: c.faint }}
-            thumbColor={c.onButton}
+            onChange={setRemember}
+            accent={c.button}
           />
         </Panel>
       )}
@@ -268,8 +271,10 @@ export function Classify({ entry, rule, customCategories, onAddCategory, onRenam
           <Tap
             label="Remove selected custom category"
             onPress={() => {
+              const target = customCategories.find((cat) => cat.id === category);
               onRemoveCategory(category);
               setCategory('auto');
+              onNotify?.({ kind: 'info', title: 'Category deleted', subtitle: target?.name });
             }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}
           >

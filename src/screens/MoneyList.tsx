@@ -7,7 +7,7 @@ import { Icon } from '../icons';
 import { byCategory, byDay, byName, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Direction, Kind } from '../parser';
 import { useColors } from '../theme';
-import { animateLayout, Money, MonthBar, Panel, Pill, T, Tap, useLayout } from '../ui';
+import { animateLayout, Money, MonthBar, Panel, Pill, Reveal, Segmented, T, Tap, useLayout } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth } from './Start';
 
@@ -143,6 +143,7 @@ export const MoneyList = memo(function MoneyList({
         </Tap>
       </View>
       {searching && (
+        <Reveal offset={-8} duration={180}>
         <Panel
           style={{
             flexDirection: 'row',
@@ -178,6 +179,7 @@ export const MoneyList = memo(function MoneyList({
             </Tap>
           )}
         </Panel>
+        </Reveal>
       )}
       <View style={{ gap: 5, paddingHorizontal: 4, paddingBottom: 6 }}>
         <T size={14} soft>
@@ -197,43 +199,8 @@ export const MoneyList = memo(function MoneyList({
       <Panel style={{ padding: 14 }}>
         <Chart bars={bars} show={direction} height={tablet ? 80 : 54} />
       </Panel>
-      {/* Clean segmented group control */}
-      <View
-        style={{
-          flexDirection: 'row',
-          padding: 4,
-          borderRadius: 16,
-          backgroundColor: c.fill,
-          gap: 4,
-        }}
-      >
-        {GROUPS[direction].map(([id, name]) => {
-          const on = id === group;
-          return (
-            <Tap
-              key={id}
-              label={name}
-              selected={on}
-              onPress={() => onGroup(id)}
-              style={{
-                flex: 1,
-                minHeight: 38,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingHorizontal: 8,
-                borderRadius: 12,
-                borderWidth: on ? 1 : 0,
-                borderColor: c.edge,
-                backgroundColor: on ? c.panel : 'transparent',
-              }}
-            >
-              <T size={13} medium={on} color={on ? c.ink : c.soft} lines={1}>
-                {name}
-              </T>
-            </Tap>
-          );
-        })}
-      </View>
+      {/* Clean sliding segmented group control */}
+      <Segmented options={GROUPS[direction]} value={group} onChange={onGroup} />
       {/* Single horizontal scrollable filter strip */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
         {FILTERS[direction].map(([id, name]) => {

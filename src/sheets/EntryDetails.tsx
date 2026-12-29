@@ -1,13 +1,14 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
+import type { StatusNotice } from '../components/StatusIsland';
 import { clock, fullDay, money, readable, shortDay } from '../format';
 import type { Classifier } from '../classifier';
 import { type CustomCategory, Icon, resolveCategory } from '../icons';
 import { EntryTile, titleOf } from '../lists';
 import { type Entry, KIND_NAMES } from '../parser';
 import { iconTone, useColors, WALLET_NAMES } from '../theme';
-import { Button, Fact, Money, Panel, Sheet, T, Tap, WalletMark } from '../ui';
+import { Button, Fact, Money, Panel, Sheet, T, Tap, Toggle, WalletMark } from '../ui';
 
 type Props = {
   entry: Entry;
@@ -17,6 +18,7 @@ type Props = {
   onOpenLoans?: () => void;
   onClassify: () => void;
   onToggleExcluded: (excluded: boolean) => void;
+  onNotify?: (notice: Omit<StatusNotice, 'id'>) => void;
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
@@ -30,6 +32,7 @@ export function EntryDetails({
   onOpenLoans,
   onClassify,
   onToggleExcluded,
+  onNotify,
   onEdit,
   onDelete,
   onClose,
@@ -154,6 +157,11 @@ export function EntryDetails({
               onPress={async () => {
                 await Clipboard.setStringAsync(entry.trxId);
                 setCopied(true);
+                onNotify?.({
+                  kind: 'success',
+                  title: 'Transaction ID copied',
+                  subtitle: entry.trxId,
+                });
               }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, flexShrink: 1 }}
             >
@@ -174,12 +182,17 @@ export function EntryDetails({
               For self-transfers or pass-through money.
             </T>
           </View>
-          <Switch
-            accessibilityLabel="Exclude from totals"
+          <Toggle
+            label="Exclude from totals"
             value={entry.excluded}
-            onValueChange={onToggleExcluded}
-            trackColor={{ true: c.button, false: c.faint }}
-            thumbColor={c.onButton}
+            onChange={(next) => {
+              onToggleExcluded(next);
+              onNotify?.({
+                kind: next ? 'info' : 'success',
+                title: next ? 'Excluded from totals' : 'Included in totals',
+              });
+            }}
+            accent={c.button}
           />
         </Panel>
       )}

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, Easing, Platform, StyleSheet, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LockGlyph } from '../components/LockGlyph';
 import { useT } from '../i18n';
 import { Icon } from '../icons';
 import { useColors } from '../theme';
-import { Logo, T, Tap } from '../ui';
+import { T, Tap } from '../ui';
 
 const KEYS = [
   ['1', '2', '3'],
@@ -62,9 +63,11 @@ export function PinLock({
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const overlayAnim = useRef(new Animated.Value(0)).current;
+  const overlayScale = useRef(new Animated.Value(0.985)).current;
   const stepAnim = useRef(new Animated.Value(1)).current;
-  const successAnim = useRef(new Animated.Value(0)).current;
+  const successAnim = useRef(new Animated.Value(1)).current;
   const shake = useRef(new Animated.Value(0)).current;
+  const bioPulse = useRef(new Animated.Value(0)).current;
   const dotScales = useRef([
     new Animated.Value(1),
     new Animated.Value(1),
@@ -81,30 +84,46 @@ export function PinLock({
   }, []);
 
   useEffect(() => {
-    Animated.timing(overlayAnim, {
-      toValue: 1,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    Animated.parallel([
+      Animated.timing(overlayAnim, {
+        toValue: 1,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(overlayScale, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
     return () => {
       for (const id of timersRef.current) clearTimeout(id);
       timersRef.current = [];
     };
-  }, [overlayAnim]);
+  }, [overlayAnim, overlayScale]);
 
   const exitAndRun = useCallback(
-    (cb: () => void) => {
+    (cb: () => void, zoomOut = false) => {
       if (closingRef.current) return;
       closingRef.current = true;
-      Animated.timing(overlayAnim, {
-        toValue: 0,
-        duration: 165,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start(() => cb());
+      Animated.parallel([
+        Animated.timing(overlayAnim, {
+          toValue: 0,
+          duration: zoomOut ? 210 : 165,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(overlayScale, {
+          toValue: zoomOut ? 1.035 : 0.985,
+          duration: zoomOut ? 210 : 165,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => cb());
     },
-    [overlayAnim],
+    [overlayAnim, overlayScale],
   );
 
   const dismissCancel = useCallback(() => {
@@ -159,17 +178,18 @@ export function PinLock({
       busyRef.current = true;
       setError('');
       setPhase('success');
-      successAnim.setValue(0);
+      if (Platform.OS === 'android') Vibration.vibrate([0, 10, 36, 14]);
+      successAnim.setValue(0.88);
       Animated.spring(successAnim, {
         toValue: 1,
-        damping: 18,
-        stiffness: 260,
-        mass: 0.85,
+        damping: 16,
+        stiffness: 280,
+        mass: 0.78,
         useNativeDriver: true,
       }).start();
       schedule(() => {
-        exitAndRun(() => onSuccess(pin));
-      }, 500);
+        exitAndRun(() => onSuccess(pin), true);
+      }, mode === 'unlock' ? 420 : 480);
     },
     [successAnim, schedule, exitAndRun, onSuccess],
   );
@@ -199,6 +219,18 @@ export function PinLock({
     }, 220);
   }, [mode, biometric, phase, schedule, runBiometric]);
 
+  useEffect(() => {
+    if (mode !== 'unlock' || !biometric || phase !== 'verifyCurrent') return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bioPulse, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(bioPulse, { toValue: 0, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [mode, biometric, phase, bioPulse]);
+
   const popDot = useCallback(
     (index: number) => {
       const v = dotScales[index];
@@ -216,6 +248,7 @@ export function PinLock({
     (message: string) => {
       setError(message);
       setDigits('');
+      if (Platform.OS === 'android') Vibration.vibrate(24);
       shake.setValue(0);
       Animated.sequence([
         Animated.timing(shake, { toValue: 12, duration: 50, easing: Easing.linear, useNativeDriver: true }),
@@ -236,6 +269,7 @@ export function PinLock({
     }
     if (digits.length >= 4) return;
     const next = digits + key;
+    if (Platform.OS === 'android') Vibration.vibrate(6);
     popDot(next.length - 1);
     setDigits(next);
     setError('');
@@ -338,46 +372,36 @@ export function PinLock({
           paddingBottom: Math.max(28, bottom + 16),
           paddingHorizontal: 24,
           opacity: overlayAnim,
-          transform: [
-            {
-              scale: overlayAnim.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] }),
-            },
-          ],
+          transform: [{ scale: overlayScale }],
         },
       ]}
     >
       <View style={{ alignItems: 'center', gap: 14, width: '100%' }}>
         <View style={{ alignItems: 'center', gap: 10 }}>
-          {phase === 'success' ? (
-            <Animated.View
-              style={{
-                width: 58,
-                height: 58,
-                borderRadius: 29,
-                backgroundColor: c.positiveSoft,
-                alignItems: 'center',
-                justifyContent: 'center',
-                transform: [{ scale: successAnim }],
-              }}
-            >
-              <Icon name="check" size={28} color={c.positive} />
-            </Animated.View>
-          ) : phase === 'cooldown' ? (
-            <View
-              style={{
-                width: 54,
-                height: 54,
-                borderRadius: 27,
-                backgroundColor: c.warningSoft,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Icon name="lock" size={24} color={c.warning} />
-            </View>
-          ) : (
-            <Logo size={46} />
-          )}
+          <Animated.View
+            style={{
+              width: 60,
+              height: 60,
+              borderRadius: 30,
+              borderWidth: phase === 'success' || phase === 'cooldown' ? 0 : 1,
+              borderColor: c.edge,
+              backgroundColor:
+                phase === 'success'
+                  ? c.positiveSoft
+                  : phase === 'cooldown'
+                    ? c.warningSoft
+                    : c.panel,
+              alignItems: 'center',
+              justifyContent: 'center',
+              transform: [{ scale: successAnim }],
+            }}
+          >
+            <LockGlyph
+              unlocked={phase === 'success' && (mode === 'unlock' || mode === 'disable')}
+              size={28}
+              color={phase === 'success' ? c.positive : phase === 'cooldown' ? c.warning : c.ink}
+            />
+          </Animated.View>
         </View>
 
         <Animated.View
@@ -472,6 +496,19 @@ export function PinLock({
                           justifyContent: 'center',
                         }}
                       >
+                        <Animated.View
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            width: 58,
+                            height: 58,
+                            borderRadius: 29,
+                            borderWidth: 1.5,
+                            borderColor: c.ink,
+                            opacity: bioPulse.interpolate({ inputRange: [0, 1], outputRange: [0.14, 0.36] }),
+                            transform: [{ scale: bioPulse.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.12] }) }],
+                          }}
+                        />
                         <Icon name="fingerprint" size={28} color={c.ink} />
                       </Tap>
                     ) : (

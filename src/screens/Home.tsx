@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
 import { clock, dayTitle, money, monthKey, shortDay } from '../format';
@@ -7,7 +7,7 @@ import { Icon } from '../icons';
 import { byCategory, byDay, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Wallet } from '../parser';
 import { iconTone, useColors, useThemeMode, WALLET_NAMES, WALLETS } from '../theme';
-import { animateLayout, Banner, Logo, Money, MonthBar, Panel, T, Tap, Tile, useLayout, WalletBadge } from '../ui';
+import { animateLayout, Banner, Logo, Money, MonthBar, Panel, Reveal, T, Tap, Tile, useLayout, WalletBadge } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth, NoMessages } from './Start';
 
@@ -87,36 +87,43 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
   const months = useMemo(() => [...new Set(entries.map((e) => monthKey(e.time)))], [entries]);
 
   // Expand "bank" into per-bank cards whenever individual bank balances exist.
-  const walletCards: WalletCard[] = WALLETS.flatMap<WalletCard>((wallet) => {
-    if (wallet === 'bank' && bankBalances.length > 0) {
-      return bankBalances.map((b) => ({
-        id: `bank:${b.key}`,
-        wallet: 'bank' as const,
-        bankKey: b.key,
-        label: b.name,
-        amount: b.amount,
-        time: b.time,
-        estimated: b.estimated,
-        deltaCount: b.deltaCount,
-      }));
-    }
-    const balance = balances[wallet];
-    return balance
-      ? [
-          {
-            id: wallet,
-            wallet,
-            label: WALLET_NAMES[wallet],
-            amount: balance.amount,
-            time: balance.time,
-            estimated: balance.estimated,
-            deltaCount: balance.deltaCount,
-          },
-        ]
-      : [];
-  });
-  const total = walletCards.reduce((all, w) => all + w.amount, 0);
-  const visibleAccounts = showAllAccounts || walletCards.length <= 3 ? walletCards : walletCards.slice(0, 3);
+  const walletCards: WalletCard[] = useMemo(
+    () =>
+      WALLETS.flatMap<WalletCard>((wallet) => {
+        if (wallet === 'bank' && bankBalances.length > 0) {
+          return bankBalances.map((b) => ({
+            id: `bank:${b.key}`,
+            wallet: 'bank' as const,
+            bankKey: b.key,
+            label: b.name,
+            amount: b.amount,
+            time: b.time,
+            estimated: b.estimated,
+            deltaCount: b.deltaCount,
+          }));
+        }
+        const balance = balances[wallet];
+        return balance
+          ? [
+              {
+                id: wallet,
+                wallet,
+                label: WALLET_NAMES[wallet],
+                amount: balance.amount,
+                time: balance.time,
+                estimated: balance.estimated,
+                deltaCount: balance.deltaCount,
+              },
+            ]
+          : [];
+      }),
+    [bankBalances, balances],
+  );
+  const total = useMemo(() => walletCards.reduce((all, w) => all + w.amount, 0), [walletCards]);
+  const visibleAccounts = useMemo(
+    () => (showAllAccounts || walletCards.length <= 3 ? walletCards : walletCards.slice(0, 3)),
+    [showAllAccounts, walletCards],
+  );
   const activeCard = walletFilter ? walletCards.find((w) => w.id === walletFilter.id) : undefined;
   const activeLabel = activeCard?.label ?? (walletFilter ? WALLET_NAMES[walletFilter.wallet] : '');
   const nothing = entries.length === 0 && walletCards.length === 0 && toCheck.length === 0;
@@ -136,8 +143,9 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
   };
 
   const toggleWallet = (card: WalletCard) => {
-    animateLayout();
-    setWalletFilter((prev) => (prev?.id === card.id ? null : { id: card.id, wallet: card.wallet, bankKey: card.bankKey }));
+    startTransition(() => {
+      setWalletFilter((prev) => (prev?.id === card.id ? null : { id: card.id, wallet: card.wallet, bankKey: card.bankKey }));
+    });
   };
 
   const toggleSearch = () => {
@@ -198,6 +206,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
       </View>
 
       {searching && (
+        <Reveal offset={-8} duration={180}>
         <Panel
           style={{
             flexDirection: 'row',
@@ -233,6 +242,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
             </Tap>
           )}
         </Panel>
+        </Reveal>
       )}
 
       {/* HEAT POINT 1: Unified Remaining Balance Liquidity Card */}
@@ -550,7 +560,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
       customCategories={customCategories}
       classifier={classifier}
       loanTags={loanTags}
-      extraBottomPad={promptQueue.length > 0 ? 96 : 0}
+      extraBottomPad={hisab.promptPosition === 'bottom' && promptQueue.length > 0 ? 96 : 0}
       refreshing={refreshing}
       onRefresh={pullRefresh}
       onEntry={(e) => open({ sheet: 'entry', id: e.id })}

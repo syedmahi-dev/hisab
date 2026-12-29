@@ -1,13 +1,15 @@
 import * as Clipboard from 'expo-clipboard';
-import { useState } from 'react';
-import { Linking, Share, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Linking, Share, TextInput, View } from 'react-native';
+import { LockGlyph } from '../components/LockGlyph';
+import type { StatusNotice } from '../components/StatusIsland';
 import { developer } from '../developer';
 import { monthKey, plain } from '../format';
 import { type Lang, useLang, useT } from '../i18n';
 import { Icon, type IconName } from '../icons';
 import { amountFrom } from '../parser';
 import { type ThemeMode, useColors, useThemeMode } from '../theme';
-import { animateLayout, Button, Chips, Panel, Sheet, T, Tap, Tile } from '../ui';
+import { Button, Panel, Reveal, Segmented, Sheet, StatusPill, T, Tap, Tile, Toggle } from '../ui';
 import type { Hisab } from '../useHisab';
 
 const short = (link: string) => link.replace(/^https?:\/\/(www\.)?/, '');
@@ -34,18 +36,29 @@ type Props = {
   hisab: Hisab;
   month: number | null;
   onRequestPinFlow: (flow: 'setup' | 'change' | 'disable') => void;
+  onRequestFingerprintSetup: () => void;
+  onNotify: (notice: Omit<StatusNotice, 'id'>) => void;
   onClose: () => void;
 };
 
-export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
+export function Contact({ hisab, month, onRequestPinFlow, onRequestFingerprintSetup, onNotify, onClose }: Props) {
   const c = useColors();
   const str = useT();
   const { mode, setMode } = useThemeMode();
   const { lang, setLang } = useLang();
   const [budgetText, setBudgetText] = useState(hisab.monthlyBudget > 0 ? plain(hisab.monthlyBudget) : '');
-  const [status, setStatus] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [editingCat, setEditingCat] = useState<{ id: string; name: string; icon: IconName } | null>(null);
+  const rulesSpin = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(rulesSpin, {
+      toValue: showRules ? 1 : 0,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [showRules, rulesSpin]);
 
   const rows = ROWS.filter((row) => row.text !== '');
   const ruleList = Object.values(hisab.rules);
@@ -54,16 +67,16 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
     const clean = budgetText.trim();
     if (!clean) {
       hisab.setMonthlyBudget(0);
-      setStatus({ text: 'Monthly budget cleared.', tone: 'ok' });
+      onNotify({ kind: 'success', title: 'Monthly budget cleared' });
       return;
     }
     const paisa = amountFrom(clean);
     if (paisa === null) {
-      setStatus({ text: 'Enter a valid budget amount.', tone: 'err' });
+      onNotify({ kind: 'error', title: 'Enter a valid amount' });
       return;
     }
     hisab.setMonthlyBudget(paisa);
-    setStatus({ text: 'Monthly budget saved.', tone: 'ok' });
+    onNotify({ kind: 'success', title: 'Monthly budget saved' });
   };
 
   const handleShareCsv = async () => {
@@ -75,7 +88,7 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
 
   const handleCopyBackup = async () => {
     await Clipboard.setStringAsync(hisab.exportBackupJson());
-    setStatus({ text: 'Backup JSON copied to clipboard.', tone: 'ok' });
+    onNotify({ kind: 'success', title: 'Backup copied', subtitle: 'Saved to clipboard' });
   };
 
   const handleShareBackup = async () => {
@@ -85,7 +98,11 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
   const handleRestoreBackup = async () => {
     const raw = (await Clipboard.getStringAsync()).trim();
     const res = hisab.restoreBackupFromJson(raw);
-    setStatus({ text: res.message, tone: res.ok ? 'ok' : 'err' });
+    onNotify({
+      kind: res.ok ? 'success' : 'error',
+      title: res.ok ? 'Backup restored' : 'Restore failed',
+      subtitle: res.message,
+    });
   };
 
   return (
@@ -101,18 +118,49 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
       </View>
 
       {/* Appearance & Language */}
-      <View style={{ gap: 6, paddingHorizontal: 4 }}>
-        <T size={13} soft>
-          {str.appearance}
-        </T>
-        <Chips options={THEMES} value={mode} onChange={setMode} />
+      <View style={{ gap: 7 }}>
+        <View style={{ paddingHorizontal: 4 }}>
+          <T size={13} soft>
+            {str.appearance}
+          </T>
+        </View>
+        <Segmented options={THEMES} value={mode} onChange={setMode} compact />
       </View>
 
-      <View style={{ gap: 6, paddingHorizontal: 4 }}>
-        <T size={13} soft>
-          {str.language}
-        </T>
-        <Chips options={LANGS} value={lang} onChange={setLang} />
+      <View style={{ gap: 7 }}>
+        <View style={{ paddingHorizontal: 4 }}>
+          <T size={13} soft>
+            {str.language}
+          </T>
+        </View>
+        <Segmented options={LANGS} value={lang} onChange={setLang} compact />
+      </View>
+
+      <View style={{ gap: 6 }}>
+        <View style={{ paddingHorizontal: 4 }}>
+          <T size={13} soft>
+            {str.promptPosition}
+          </T>
+          <T size={11.5} soft>
+            {str.promptPositionHint}
+          </T>
+        </View>
+        <Segmented
+          options={[
+            ['top', str.topIsland],
+            ['bottom', str.bottomCard],
+          ]}
+          value={hisab.promptPosition}
+          onChange={(next) => {
+            hisab.setPromptPosition(next);
+            onNotify({
+              kind: 'info',
+              title: next === 'top' ? str.topIsland : str.bottomCard,
+              subtitle: str.promptPosition,
+            });
+          }}
+          compact
+        />
       </View>
 
       {/* Optional Monthly Budget */}
@@ -156,7 +204,7 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
               onPress={() => {
                 setBudgetText('');
                 hisab.setMonthlyBudget(0);
-                setStatus({ text: 'Monthly budget cleared.', tone: 'ok' });
+                onNotify({ kind: 'success', title: 'Monthly budget cleared' });
               }}
             >
               {str.clear}
@@ -165,59 +213,79 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
         </View>
       </Panel>
 
-      {/* Local 4-digit PIN & Fingerprint lock */}
-      <Panel style={{ gap: 10, padding: 12, borderRadius: 20 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Tile size={38} tone={hisab.pinEnabled ? { fg: c.positive, bg: c.positiveSoft } : undefined}>
-            <Icon name="lock" size={18} color={hisab.pinEnabled ? c.positive : c.ink} />
+      {/* Local 4-digit PIN & Fingerprint lock — clean stacked layout with zero text wrapping */}
+      <Panel style={{ gap: 12, padding: 14, borderRadius: 22 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
+          <Tile size={40} tone={hisab.pinEnabled ? { fg: c.positive, bg: c.positiveSoft } : undefined}>
+            <LockGlyph unlocked={!hisab.pinEnabled} size={18} color={hisab.pinEnabled ? c.positive : c.ink} />
           </Tile>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T size={14} medium>
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <T size={14.5} medium lines={1}>
               {str.appLock}
             </T>
-            <T size={12} soft>
-              {hisab.biometricEnabled ? str.pinBioOnStatus : hisab.pinEnabled ? str.pinOnStatus : str.pinOffStatus}
+            <T size={12.5} soft lines={1}>
+              {hisab.biometricEnabled ? str.pinBioOnStatus : hisab.pinEnabled ? str.pinOnShort : str.pinOffShort}
             </T>
           </View>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <Button small quiet onPress={() => onRequestPinFlow(hisab.pinEnabled ? 'change' : 'setup')}>
+          <StatusPill label={hisab.pinEnabled ? str.statusOn : str.statusOff} tone={hisab.pinEnabled ? 'positive' : 'muted'} />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Button small quiet={hisab.pinEnabled} onPress={() => onRequestPinFlow(hisab.pinEnabled ? 'change' : 'setup')}>
               {hisab.pinEnabled ? str.changePin : str.setPin}
             </Button>
-            {hisab.pinEnabled && (
+          </View>
+          {hisab.pinEnabled && (
+            <View style={{ flex: 1 }}>
               <Button small quiet onPress={() => onRequestPinFlow('disable')}>
                 {str.turnOff}
               </Button>
-            )}
-          </View>
-        </View>
-        {hisab.pinEnabled && hisab.biometricAvailable && (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingTop: 10,
-              borderTopWidth: 1,
-              borderTopColor: c.hair,
-            }}
-          >
-            <Icon name="fingerprint" size={18} color={hisab.biometricEnabled ? c.positive : c.soft} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T size={13.5} medium>
-                {str.fingerprintUnlock}
-              </T>
-              <T size={11.5} soft>
-                {str.fingerprintSub}
-              </T>
             </View>
-            <Button
-              small
-              quiet={!hisab.biometricEnabled}
-              onPress={() => hisab.setBiometricEnabled(!hisab.biometricEnabled)}
+          )}
+        </View>
+
+        {hisab.pinEnabled && hisab.biometricAvailable && (
+          <Reveal offset={-4} duration={220}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 11,
+                paddingTop: 12,
+                borderTopWidth: 1,
+                borderTopColor: c.hair,
+              }}
             >
-              {hisab.biometricEnabled ? 'On' : 'Off'}
-            </Button>
-          </View>
+              <Tile size={36} tone={hisab.biometricEnabled ? { fg: c.positive, bg: c.positiveSoft } : undefined}>
+                <Icon name="fingerprint" size={18} color={hisab.biometricEnabled ? c.positive : c.soft} />
+              </Tile>
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <T size={13.5} medium lines={1}>
+                  {str.fingerprintUnlock}
+                </T>
+                <T size={12} soft lines={1}>
+                  {hisab.biometricEnabled ? str.fingerprintSubOn : str.fingerprintSubOff}
+                </T>
+              </View>
+              <Toggle
+                label={str.fingerprintUnlock}
+                value={hisab.biometricEnabled}
+                onChange={(next) => {
+                  if (next) {
+                    onRequestFingerprintSetup();
+                  } else {
+                    hisab.setBiometricEnabled(false);
+                    onNotify({
+                      kind: 'fingerprintOff',
+                      title: str.fingerprintOffShort,
+                      subtitle: str.fingerprintFallbackNote,
+                    });
+                  }
+                }}
+              />
+            </View>
+          </Reveal>
         )}
       </Panel>
 
@@ -249,25 +317,29 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
       <Panel style={{ borderRadius: 20, overflow: 'hidden' }}>
         <Tap
           label={`${str.savedRules} and ${str.customCategories}`}
-          onPress={() => {
-            animateLayout();
-            setShowRules((prev) => !prev);
-          }}
+          onPress={() => setShowRules((prev) => !prev)}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 8,
             paddingHorizontal: 14,
-            minHeight: 48,
+            minHeight: 50,
           }}
         >
-          <T size={14} medium>
-            {`${str.savedRules} (${ruleList.length}) · ${str.customCategories} (${hisab.customCategories.length})`}
-          </T>
-          <Icon name="down" size={16} color={c.soft} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T size={14} medium lines={1}>
+              {str.savedRulesTitle}
+            </T>
+          </View>
+          <StatusPill label={`${ruleList.length} · ${hisab.customCategories.length}`} tone="muted" />
+          <Animated.View style={{ transform: [{ rotate: rulesSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
+            <Icon name="down" size={16} color={c.soft} />
+          </Animated.View>
         </Tap>
         {showRules && (
-          <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 8, borderTopWidth: 1, borderTopColor: c.hair, paddingTop: 10 }}>
+          <Reveal offset={-6} duration={180}>
+            <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 8, borderTopWidth: 1, borderTopColor: c.hair, paddingTop: 10 }}>
             {ruleList.length === 0 ? (
               <T size={13} soft>
                 {str.noRules}
@@ -285,7 +357,10 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
                   </View>
                   <Tap
                     label={`Delete rule ${r.match}`}
-                    onPress={() => hisab.deleteRule(r.match)}
+                    onPress={() => {
+                      hisab.deleteRule(r.match);
+                      onNotify({ kind: 'info', title: 'Rule removed' });
+                    }}
                     style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
                   >
                     <Icon name="trash" size={16} color={c.soft} />
@@ -319,7 +394,7 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
                         onPress={() => {
                           hisab.renameCategory(cat.id, editingCat.name, cat.icon);
                           setEditingCat(null);
-                          setStatus({ text: 'Category renamed.', tone: 'ok' });
+                          onNotify({ kind: 'success', title: 'Category renamed' });
                         }}
                       >
                         {str.save}
@@ -353,16 +428,9 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
               </View>
             )}
           </View>
+          </Reveal>
         )}
       </Panel>
-
-      {status && (
-        <View style={{ paddingHorizontal: 4 }}>
-          <T size={13.5} color={status.tone === 'ok' ? c.positive : c.negative}>
-            {status.text}
-          </T>
-        </View>
-      )}
 
       {/* About & developer */}
       <View style={{ gap: 8, paddingTop: 4 }}>
@@ -387,7 +455,7 @@ export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
                 label={`${row.title}, ${row.text}`}
                 onPress={() => {
                   Linking.openURL(row.link).catch(() =>
-                    setStatus({ text: `No app on this phone can open ${row.title}.`, tone: 'err' }),
+                    onNotify({ kind: 'error', title: `Cannot open ${row.title}` }),
                   );
                 }}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 7, paddingRight: 12 }}

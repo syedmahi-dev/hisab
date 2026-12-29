@@ -15,6 +15,7 @@ import {
   Text,
   UIManager,
   useWindowDimensions,
+  Vibration,
   View,
   type ViewStyle,
 } from 'react-native';
@@ -399,6 +400,290 @@ export function Chips<V extends string>({ options, value, onChange }: ChipsProps
   );
 }
 
+// Bespoke sliding-pill segmented control driven entirely on the native thread.
+export function Segmented<V extends string>({
+  options,
+  value,
+  onChange,
+  compact,
+}: {
+  options: readonly (readonly [V, string])[];
+  value: V;
+  onChange: (value: V) => void;
+  compact?: boolean;
+}) {
+  const c = useColors();
+  const [innerWidth, setInnerWidth] = useState(0);
+  const selectedIndex = Math.max(0, options.findIndex(([id]) => id === value));
+  const slide = useRef(new Animated.Value(selectedIndex)).current;
+
+  useEffect(() => {
+    Animated.spring(slide, {
+      toValue: selectedIndex,
+      stiffness: 400,
+      damping: 32,
+      mass: 0.75,
+      useNativeDriver: true,
+    }).start();
+  }, [selectedIndex, slide]);
+
+  const count = options.length;
+  const pillWidth = innerWidth > 0 && count > 0 ? innerWidth / count : 0;
+  const radius = compact ? 13 : 16;
+
+  return (
+    <View
+      style={{
+        padding: 4,
+        borderRadius: radius,
+        backgroundColor: c.fill,
+      }}
+    >
+      <View
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - innerWidth) > 0.5) setInnerWidth(w);
+        }}
+        style={{ flexDirection: 'row', position: 'relative' }}
+      >
+        {pillWidth > 0 && count > 1 && (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: 0,
+              width: pillWidth,
+              borderRadius: radius - 4,
+              borderWidth: 1,
+              borderColor: c.edge,
+              backgroundColor: c.panel,
+              transform: [
+                {
+                  translateX: slide.interpolate({
+                    inputRange: [0, count - 1],
+                    outputRange: [0, pillWidth * (count - 1)],
+                  }),
+                },
+              ],
+            }}
+          />
+        )}
+        {options.map(([id, name]) => {
+          const on = id === value;
+          return (
+            <Tap
+              key={id}
+              label={name}
+              selected={on}
+              onPress={() => {
+                if (!on && Platform.OS === 'android') Vibration.vibrate(5);
+                onChange(id);
+              }}
+              style={{
+                flex: 1,
+                minHeight: compact ? 34 : 38,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 8,
+                borderRadius: radius - 4,
+              }}
+            >
+              <T size={compact ? 12.5 : 13} medium={on} color={on ? c.ink : c.soft} lines={1}>
+                {name}
+              </T>
+            </Tap>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+// Bespoke tactile pill toggle with spring thumb, press squish, and smooth state tint.
+export function Toggle({
+  value,
+  onChange,
+  label,
+  disabled,
+  accent,
+}: {
+  value: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  disabled?: boolean;
+  accent?: string;
+}) {
+  const c = useColors();
+  const progress = useRef(new Animated.Value(value ? 1 : 0)).current;
+  const press = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(progress, {
+      toValue: value ? 1 : 0,
+      stiffness: 420,
+      damping: 30,
+      mass: 0.72,
+      useNativeDriver: false,
+    }).start();
+  }, [value, progress]);
+
+  const onColor = accent ?? c.positive;
+  const trackBg = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [c.empty, onColor],
+  });
+  const thumbX = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [3, 23],
+  });
+  const thumbScaleX = press.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.16],
+  });
+  const thumbScaleY = press.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.92],
+  });
+
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      hitSlop={8}
+      onPressIn={() => {
+        if (!disabled) {
+          Animated.timing(press, { toValue: 1, duration: 75, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+        }
+      }}
+      onPressOut={() => {
+        Animated.spring(press, { toValue: 0, stiffness: 360, damping: 24, useNativeDriver: true }).start();
+      }}
+      onPress={() => {
+        if (disabled) return;
+        if (Platform.OS === 'android') Vibration.vibrate(8);
+        onChange(!value);
+      }}
+      style={{ opacity: disabled ? 0.45 : 1 }}
+    >
+      <Animated.View
+        style={{
+          width: 50,
+          height: 30,
+          borderRadius: 15,
+          backgroundColor: trackBg,
+          justifyContent: 'center',
+        }}
+      >
+        <Animated.View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: '#FFFFFF',
+            transform: [{ translateX: thumbX }],
+            shadowColor: '#000000',
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.18,
+            shadowRadius: 2,
+            elevation: 2,
+          }}
+        >
+          <Animated.View
+            style={{
+              flex: 1,
+              borderRadius: 12,
+              backgroundColor: '#FFFFFF',
+              transform: [{ scaleX: thumbScaleX }, { scaleY: thumbScaleY }],
+            }}
+          />
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+// Compact animated status pill (e.g. ON / OFF) that pops softly when text/tone updates.
+export function StatusPill({
+  label,
+  tone = 'muted',
+}: {
+  label: string;
+  tone?: 'positive' | 'negative' | 'warning' | 'info' | 'muted';
+}) {
+  const c = useColors();
+  const pop = useRef(new Animated.Value(1)).current;
+  const firstRef = useRef(true);
+
+  useEffect(() => {
+    if (firstRef.current) {
+      firstRef.current = false;
+      return;
+    }
+    pop.setValue(0.86);
+    Animated.spring(pop, {
+      toValue: 1,
+      stiffness: 380,
+      damping: 22,
+      mass: 0.7,
+      useNativeDriver: true,
+    }).start();
+  }, [label, tone, pop]);
+
+  const colors =
+    tone === 'positive'
+      ? { bg: c.positiveSoft, fg: c.positive }
+      : tone === 'negative'
+        ? { bg: c.negativeSoft, fg: c.negative }
+        : tone === 'warning'
+          ? { bg: c.warningSoft, fg: c.warning }
+          : tone === 'info'
+            ? { bg: c.infoSoft, fg: c.info }
+            : { bg: c.fill, fg: c.soft };
+
+  return (
+    <Animated.View
+      style={{
+        paddingHorizontal: 9,
+        paddingVertical: 3,
+        borderRadius: 99,
+        backgroundColor: colors.bg,
+        transform: [{ scale: pop }],
+      }}
+    >
+      <T size={11} medium color={colors.fg} lines={1}>
+        {label}
+      </T>
+    </Animated.View>
+  );
+}
+
+// Smooth GPU fade + slide entrance for conditional panels, banners, and inline status text.
+export function Reveal({ children, offset = -6, duration = 180 }: { children: ReactNode; offset?: number; duration?: number }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim, duration]);
+  return (
+    <Animated.View
+      style={{
+        opacity: anim,
+        transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [offset, 0] }) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 export function Banner(props: {
   icon: IconName;
   title: string;
@@ -689,10 +974,10 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   const dismiss = useRef(() => {
     if (closing.current) return;
     closing.current = true;
-    const endDrag = Math.max(140, dragVal.current + 120);
+    const endDrag = Math.max(tablet ? 28 : 110, dragVal.current + (tablet ? 28 : 130));
     Animated.parallel([
-      Animated.timing(up, { toValue: 0, duration: 165, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      Animated.timing(dragY, { toValue: endDrag, duration: 165, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(up, { toValue: 0, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(dragY, { toValue: endDrag, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => onCloseRef.current());
   }).current;
 
@@ -730,15 +1015,12 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   ).current;
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      Animated.timing(up, {
-        toValue: 1,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    });
-    return () => cancelAnimationFrame(frame);
+    Animated.timing(up, {
+      toValue: 1,
+      duration: 230,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
   }, [up]);
 
   useEffect(() => {
@@ -753,9 +1035,9 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
     up,
     dragY.interpolate({ inputRange: [0, 320], outputRange: [1, 0], extrapolate: 'clamp' }),
   );
-  const sheetOpacity = up.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] });
+  // Pure GPU translateY (no offscreen alpha saveLayer or hardware-texture re-rasterization over BlurView).
   const translateY = Animated.add(
-    up.interpolate({ inputRange: [0, 1], outputRange: [tablet ? 24 : 56, 0] }),
+    up.interpolate({ inputRange: [0, 1], outputRange: [tablet ? 30 : 96, 0] }),
     dragY,
   );
 
@@ -778,13 +1060,11 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
       >
         <Animated.View
           {...bodyPan.panHandlers}
-          renderToHardwareTextureAndroid
           style={{
             width: '100%',
             maxWidth: tablet ? sheetMax : undefined,
             maxHeight,
             flexShrink: 1,
-            opacity: sheetOpacity,
             transform: [{ translateY }],
           }}
         >

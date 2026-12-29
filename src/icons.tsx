@@ -50,6 +50,7 @@ const PATHS = {
   eyeOff: 'M2.5 12C4.6 7.8 8 5.8 12 5.8C16 5.8 19.4 7.8 21.5 12C19.4 16.2 16 18.2 12 18.2C8 18.2 4.6 16.2 2.5 12ZM9.8 10.2A2.8 2.8 0 0 0 13.8 14.2M4 4L20 20',
   settings: 'M4 6.5H12.7M17.3 6.5H20M12.7 6.5A2.3 2.3 0 1 0 17.3 6.5A2.3 2.3 0 1 0 12.7 6.5M4 12H6.7M11.3 12H20M6.7 12A2.3 2.3 0 1 0 11.3 12A2.3 2.3 0 1 0 6.7 12M4 17.5H13.7M18.3 17.5H20M13.7 17.5A2.3 2.3 0 1 0 18.3 17.5A2.3 2.3 0 1 0 13.7 17.5',
   fingerprint: 'M12 10.5V15.5M9 12.2A3 3 0 0 1 15 12.2V14.5C15 16.4 14.3 18.2 13 19.5M6.3 11.8A5.7 5.7 0 0 1 17.7 11.8V13.8C17.7 16.2 17 18.3 15.8 20M8.8 16.2C8.5 17.5 8 18.6 7.3 19.6M4.2 10.2A8 8 0 0 1 19.8 10.2',
+  fingerprintOff: 'M12 10.5V15.5M9 12.2A3 3 0 0 1 15 12.2V14.5M6.3 11.8A5.7 5.7 0 0 1 17.7 11.8V13.8M4.2 10.2A8 8 0 0 1 19.8 10.2M4 4L20 20',
 };
 export type IconName = keyof typeof PATHS;
 
@@ -187,29 +188,50 @@ function contextTextOf(entry: Entry): string {
   return parts.join(' ').trim();
 }
 
-export function resolveCategory(entry: Entry, custom: CustomCategory[] = [], classifier?: Classifier): CategoryInfo {
-  if (entry.category) {
-    const overridden = findCategory(entry.category, custom);
-    if (overridden) return overridden;
-  }
-  if (entry.kind === 'cashout') return BUILTIN_BY_ID.cashout;
-  if (entry.kind === 'cashin') return BUILTIN_BY_ID.cashin;
-  if (entry.kind === 'received') return BUILTIN_BY_ID.received;
-  if (entry.kind === 'other') return BUILTIN_BY_ID.other;
+const catCache = new WeakMap<object, Map<string, CategoryInfo>>();
+const iconCache = new WeakMap<object, Map<string, IconName>>();
+const NO_CLASSIFIER = {};
 
-  const text = contextTextOf(entry);
-  if (text) {
-    const hit = SERVICES.find(([rule]) => rule.test(text));
-    if (hit) return BUILTIN_BY_ID[hit[2]];
-    if (classifier) {
-      const pred = classifier.predict(text);
-      if (pred) {
-        const predicted = findCategory(pred.category, custom);
-        if (predicted) return predicted;
+function cacheKeyFor(entry: Entry, custom: CustomCategory[]): string {
+  return `${entry.id}|${entry.kind}|${entry.category ?? ''}|${entry.name}|${entry.rawName}|${entry.note}|${custom.length}`;
+}
+
+export function resolveCategory(entry: Entry, custom: CustomCategory[] = [], classifier?: Classifier): CategoryInfo {
+  const scope = (classifier ?? NO_CLASSIFIER) as object;
+  let map = catCache.get(scope);
+  if (!map) {
+    map = new Map();
+    catCache.set(scope, map);
+  }
+  const key = cacheKeyFor(entry, custom);
+  const cached = map.get(key);
+  if (cached) return cached;
+
+  let result: CategoryInfo | null = null;
+  if (entry.category) {
+    result = findCategory(entry.category, custom);
+  }
+  if (!result) {
+    if (entry.kind === 'cashout') result = BUILTIN_BY_ID.cashout;
+    else if (entry.kind === 'cashin') result = BUILTIN_BY_ID.cashin;
+    else if (entry.kind === 'received') result = BUILTIN_BY_ID.received;
+    else if (entry.kind === 'other') result = BUILTIN_BY_ID.other;
+  }
+  if (!result) {
+    const text = contextTextOf(entry);
+    if (text) {
+      const hit = SERVICES.find(([rule]) => rule.test(text));
+      if (hit) result = BUILTIN_BY_ID[hit[2]];
+      else if (classifier) {
+        const pred = classifier.predict(text);
+        if (pred) result = findCategory(pred.category, custom);
       }
     }
   }
-  return entry.kind === 'sent' ? BUILTIN_BY_ID.people : BUILTIN_BY_ID.shops;
+  const finalCat = result ?? (entry.kind === 'sent' ? BUILTIN_BY_ID.people : BUILTIN_BY_ID.shops);
+  if (map.size > 2000) map.clear();
+  map.set(key, finalCat);
+  return finalCat;
 }
 
 export function categoryOf(entry: Entry, custom: CustomCategory[] = [], classifier?: Classifier): CategoryInfo {
@@ -217,23 +239,40 @@ export function categoryOf(entry: Entry, custom: CustomCategory[] = [], classifi
 }
 
 export function iconFor(entry: Entry, custom: CustomCategory[] = [], classifier?: Classifier): IconName {
+  const scope = (classifier ?? NO_CLASSIFIER) as object;
+  let map = iconCache.get(scope);
+  if (!map) {
+    map = new Map();
+    iconCache.set(scope, map);
+  }
+  const key = cacheKeyFor(entry, custom);
+  const cached = map.get(key);
+  if (cached) return cached;
+
+  let icon: IconName | null = null;
   if (entry.category) {
     const overridden = findCategory(entry.category, custom);
-    if (overridden) return overridden.icon;
+    if (overridden) icon = overridden.icon;
   }
-  if (entry.kind === 'cashout' || entry.kind === 'cashin') return 'note';
-  if (entry.kind === 'payment') {
-    const text = contextTextOf(entry);
-    const hit = text ? SERVICES.find(([rule]) => rule.test(text)) : undefined;
-    if (hit) return hit[1];
-    if (classifier && text) {
-      const pred = classifier.predict(text);
-      if (pred) {
-        const predicted = findCategory(pred.category, custom);
-        if (predicted) return predicted.icon;
+  if (!icon) {
+    if (entry.kind === 'cashout' || entry.kind === 'cashin') icon = 'note';
+    else if (entry.kind === 'payment') {
+      const text = contextTextOf(entry);
+      const hit = text ? SERVICES.find(([rule]) => rule.test(text)) : undefined;
+      if (hit) icon = hit[1];
+      else if (classifier && text) {
+        const pred = classifier.predict(text);
+        if (pred) {
+          const predicted = findCategory(pred.category, custom);
+          if (predicted) icon = predicted.icon;
+        }
       }
+      if (!icon) icon = 'shop';
+    } else {
+      icon = entry.direction;
     }
-    return 'shop';
   }
-  return entry.direction;
+  if (map.size > 2000) map.clear();
+  map.set(key, icon);
+  return icon;
 }

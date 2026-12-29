@@ -8,7 +8,7 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of remaining balance across accounts, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.5.1-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.5.4-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -57,8 +57,9 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
   - **Custom transaction type reclassification** (`From Type → To Type`) lets you correct entries (e.g., *Sent → Payment* or *Sent → Received*) with an on-device Naive Bayes type-transition learner alongside the spending category classifier.
   - Automatically extracts meaningful `Ref:` text from SMS as transaction context.
   - Tap **Category** on any entry to set a friendly name, context note, transaction type, and category — optionally **remembered** for all past and future matching transactions.
-- **Floating Quick-Classify Toast & Pabo / Dibo Tracker**
-  - Sleek frosted mini-card floats above the tab bar for ambiguous Send Money, Received, payment gateways (`SSLCOMMERZ`, `ShurjoPay`, `AamarPay`), and generic shops without `Ref:` — with 1-tap chips and a 4-second **Undo**.
+- **Expandable Dynamic Status Island & Pabo / Dibo Tracker**
+  - Apple Dynamic Island-inspired top-edge capsule (`StatusIsland`) handles all status/event alerts (unlock/lock, fingerprint on/off, live SMS/notification arrivals with **View**, pull-to-refresh, manual entry saved/edited, SMS paste, Loans, Messages to check, Settings, TrxID copy, and inline **Undo**) plus **expandable** quick-classify, loan settlement match, and overdue reminder prompts.
+  - Choose between **Top island** (expandable Dynamic Island) and **Bottom card** (`QuickClassifyToast`) in **Settings → Prompts & alerts**.
   - Built-in **Pabo / Dibo** (lent / borrowed) memory tracks partial repayments, due reminders, and 1-tap **auto-settlement** when a matching transfer returns.
 - **On-Device Learning Classifier**
   - Zero-dependency pure TypeScript Multinomial Naive Bayes models using word tokens and character 3–4-grams (English, Banglish, and Bangla Unicode).
@@ -69,7 +70,7 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
   - Unified **Remaining balance** card with discoverable eye privacy toggle, right-aligned tabular per-account amounts, and quiet `SMS · <time>` / `Est. · <time>` freshness indicators.
   - Semantic **green** Money In / **red** Money Out across totals, lists, and the interactive tap-to-pin/scrub daily chart with subtle haptic tick.
   - Pitch-Black OLED **Dark** (`#000000`) / Clean **Light** (`#F4F5F7`) / **System** themes, 1-tap sun/moon toggle, hardware-accelerated frosted glass blur (`expo-blur` on Android 12+, clean translucent fallback on older devices).
-  - Includes **Home**, **Money in**, **Money out** (segmented *Categories* / *Stores & people* / *By day* + single filter strip), **Pabo & Dibo** sheet, **live search**, **pull-to-refresh**, **exclude from totals** toggle, **fingerprint / biometric & 4-digit PIN app lock** (cold-launch lock, privacy curtain, 5-try cooldown, and verified Change/Turn off), **English / বাংলা** toggle, optional **monthly budget bar**, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, clean **Settings** sheet (*About & developer* at bottom), manual entry with **Paste SMS**, and **Messages to check**.
+  - Includes **Home**, **Money in**, **Money out** (segmented *Categories* / *Stores & people* / *By day* + single filter strip), **Pabo & Dibo** sheet, **live search**, **pull-to-refresh**, **exclude from totals** toggle, **fingerprint / biometric calibration & 4-digit PIN app lock** (Apple-style swinging padlock unlock, privacy curtain, 5-try cooldown, and verified Change/Turn off), **English / বাংলা** toggle, **Prompts & alerts** position toggle (*Top island* / *Bottom card*), optional **monthly budget bar**, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, clean **Settings** sheet (*About & developer* at bottom), manual entry with **Paste SMS**, and **Messages to check**.
 
 ---
 
@@ -166,7 +167,9 @@ hisab/
 │   ├── format.ts                 # Asia/Dhaka time & South Asian currency formatting
 │   ├── developer.ts              # Contact details shown in the Contact sheet
 │   ├── components/
-│   │   └── QuickClassifyToast.tsx # Floating frosted 1-tap quick-classify & Undo mini-card
+│   │   ├── LockGlyph.tsx         # Apple-inspired padlock SVG with spring-animated shackle
+│   │   ├── StatusIsland.tsx      # Expandable top-edge Dynamic Island HUD & action prompts
+│   │   └── QuickClassifyToast.tsx # Floating frosted bottom quick-classify & Undo mini-card
 │   ├── screens/
 │   │   ├── Home.tsx              # Unified Remaining balance, Pabo/Dibo chip, cashflow chart, Top spending
 │   │   ├── MoneyList.tsx         # Money in / Money out with Categories, Stores & people, By day
@@ -178,8 +181,9 @@ hisab/
 │       ├── Loans.tsx             # Pabo & Dibo tracker with partial repayments & due dates
 │       ├── Months.tsx            # Month switcher with totals
 │       ├── CheckMessages.tsx     # Unrecognized receipts awaiting manual choice
-│       ├── PinLock.tsx           # 4-digit app lock keypad
-│       └── Contact.tsx           # Developer card, theme/language, budget, PIN, backup, rules manager
+│       ├── PinLock.tsx           # 4-digit app lock keypad with morphing padlock & zoom-out unlock
+│       ├── FingerprintSetup.tsx  # Full-screen biometric calibration stage with progress ring
+│       └── Contact.tsx           # Settings sheet (theme, language, prompt position, budget, lock, backup, rules, about)
 ├── scripts/
 │   ├── icons.mjs                 # Procedural PNG icon & splash generator
 │   └── phone.mjs                 # Release APK builder & ADB installer
@@ -234,6 +238,7 @@ npm test
 
 | Version | Highlights |
 | :--- | :--- |
+| **[v1.5.4](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.4)** | **Expandable Dynamic Status Island**, **Top island / Bottom card** prompt position toggle in Settings, live SMS/notification arrival alerts with **View** & inline **Undo**, curated notices for Add/Edit Entry, Paste SMS, Check Messages, Pabo/Dibo, and custom categories; **Apple-style swinging padlock unlock** & zoom-out exit; **Sheet/card opening jitter fix** (memoized classifier/icons, `React.memo` list rows, GPU-only sheet motion); **Fingerprint calibration stage** & bespoke `Toggle`/`Segmented`/`Reveal` micro-interactions (`v1.5.2`–`v1.5.4`). |
 | **[v1.5.1](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.1)** | **Fingerprint / biometric unlock** (`expo-local-authentication`) with PIN fallback, full **PinLock** state machine (cold-launch lock, privacy curtain, verified Change/Turn off, 5-try 30s cooldown, green check success), sliders **Settings** icon & **About & developer** split, `Available Amount:` bank parser fix, and real-device **README screenshots**. |
 | **[v1.5.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.0)** | Unified **Remaining balance** card with eye toggle & `SMS`/`Est.` roll-forward, Bangla/English notification capture, SMS-first dedup, floating **Quick-Classify Toast** & **Pabo/Dibo** tracker, custom transaction type ML, green/red cashflow & tap-to-pin chart, and fluid 60fps tab/sheet transitions. |
 | **[v1.4.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.4.0)** | Offline JSON backup/restore & CSV export, saved rules & custom category manager, salted 4-digit PIN lock, **English / বাংলা** toggle, and optional monthly budget bar. |

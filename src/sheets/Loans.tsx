@@ -6,7 +6,7 @@ import { money, readable, shortDay } from '../format';
 import { Icon } from '../icons';
 import { amountFrom } from '../parser';
 import { useColors } from '../theme';
-import { animateLayout, Button, Money, Panel, Sheet, T, Tap } from '../ui';
+import { animateLayout, Button, Money, Panel, Reveal, Segmented, Sheet, T, Tap } from '../ui';
 
 const DAY = 86400000;
 
@@ -82,7 +82,6 @@ export function Loans({ openLoans, settledLoans, focusId, onAdd, onSettle, onUpd
           quiet
           icon={adding ? 'close' : 'plus'}
           onPress={() => {
-            animateLayout();
             setAdding((prev) => !prev);
             setError('');
           }}
@@ -92,35 +91,17 @@ export function Loans({ openLoans, settledLoans, focusId, onAdd, onSettle, onUpd
       </View>
 
       {adding && (
+        <Reveal offset={-6} duration={180}>
         <Panel style={{ gap: 10, padding: 14, borderRadius: 20 }}>
-          <View style={{ flexDirection: 'row', padding: 3, borderRadius: 12, backgroundColor: c.fill, gap: 3 }}>
-            {([
+          <Segmented
+            compact
+            value={addKind}
+            onChange={setAddKind}
+            options={[
               ['lent', 'Pabo (Lent)'],
               ['borrowed', 'Dibo (Borrowed)'],
-            ] as const).map(([k, label]) => {
-              const on = addKind === k;
-              return (
-                <Tap
-                  key={k}
-                  label={label}
-                  selected={on}
-                  onPress={() => setAddKind(k)}
-                  style={{
-                    flex: 1,
-                    minHeight: 34,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderRadius: 10,
-                    backgroundColor: on ? c.panel : 'transparent',
-                  }}
-                >
-                  <T size={12.5} medium={on} color={on ? c.ink : c.soft}>
-                    {label}
-                  </T>
-                </Tap>
-              );
-            })}
-          </View>
+            ]}
+          />
           <TextInput
             accessibilityLabel="Person name"
             placeholder="Person name or phone"
@@ -208,43 +189,21 @@ export function Loans({ openLoans, settledLoans, focusId, onAdd, onSettle, onUpd
             Save
           </Button>
         </Panel>
+        </Reveal>
       )}
 
       {/* Segmented Pabo / Dibo toggle */}
-      <View style={{ flexDirection: 'row', padding: 4, borderRadius: 16, backgroundColor: c.fill, gap: 4 }}>
-        {([
+      <Segmented
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          setExpanded(null);
+        }}
+        options={[
           ['lent', `Pabo (${openLoans.filter((l) => l.kind === 'lent').length})`],
           ['borrowed', `Dibo (${openLoans.filter((l) => l.kind === 'borrowed').length})`],
-        ] as const).map(([k, label]) => {
-          const on = tab === k;
-          return (
-            <Tap
-              key={k}
-              label={label}
-              selected={on}
-              onPress={() => {
-                animateLayout();
-                setTab(k);
-                setExpanded(null);
-              }}
-              style={{
-                flex: 1,
-                minHeight: 38,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 12,
-                borderWidth: on ? 1 : 0,
-                borderColor: c.edge,
-                backgroundColor: on ? c.panel : 'transparent',
-              }}
-            >
-              <T size={13} medium={on} color={on ? c.ink : c.soft}>
-                {label}
-              </T>
-            </Tap>
-          );
-        })}
-      </View>
+        ]}
+      />
 
       {filtered.length === 0 ? (
         <Panel style={{ padding: 16, borderRadius: 20 }}>

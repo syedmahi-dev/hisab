@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, FlatList, Platform, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clock, dayKey, dayTitle, money, monthKey, plain, readable, shortDay, times } from './format';
@@ -237,7 +237,7 @@ export function EntryTile({
   );
 }
 
-function EntryRow({
+const EntryRow = memo(function EntryRow({
   entry,
   inGroup,
   showName,
@@ -322,9 +322,9 @@ function EntryRow({
       </View>
     </Tap>
   );
-}
+});
 
-function GroupRow({
+const GroupRow = memo(function GroupRow({
   item,
   open,
   custom,
@@ -381,10 +381,10 @@ function GroupRow({
       </Animated.View>
     </Tap>
   );
-}
+});
 
 // Rows are separate list items, so long lists stay fast. Together they look like one glass panel.
-function Slice({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+const Slice = memo(function Slice({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
   const c = useColors();
   return (
     <View
@@ -407,7 +407,7 @@ function Slice({ first, last, children }: { first: boolean; last: boolean; child
       {children}
     </View>
   );
-}
+});
 
 type EntryListProps = {
   header: ReactElement;

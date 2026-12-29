@@ -35,6 +35,11 @@ export type UndoToken = {
   createdLoanId: number | null;
   prevSettledLoan: Loan | null;
 };
+export type PromptPosition = 'top' | 'bottom';
+export type HisabOptions = {
+  onNewEntries?: (added: Entry[]) => void;
+  onRefreshDone?: (addedCount: number) => void;
+};
 export type Hisab = ReturnType<typeof useHisab>;
 export type ScreenProps = {
   hisab: Hisab;
@@ -121,12 +126,15 @@ function loadSnapshot() {
   };
 }
 
-export function useHisab() {
+export function useHisab(options?: HisabOptions) {
   const canRead = Platform.OS === 'android' && SmsReader !== null;
   const [phase, setPhase] = useState<Phase>('starting');
   const [allowed, setAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => db.getSetting('notif_dismissed') === '1');
+  const [promptPosition, setPromptPositionState] = useState<PromptPosition>(() =>
+    db.getSetting('prompt_position') === 'bottom' ? 'bottom' : 'top',
+  );
   const [monthlyBudget, setMonthlyBudgetState] = useState(() => {
     const raw = Number(db.getSetting('monthly_budget') ?? '0');
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
@@ -153,30 +161,42 @@ export function useHisab() {
   }, []);
   const [progress, setProgress] = useState({ done: 0, total: 0, oldest: 0 });
   const [data, setData] = useState(loadSnapshot);
+  const knownEntriesRef = useRef<Entry[]>(data.entries);
+  const onNewEntriesRef = useRef(options?.onNewEntries);
+  onNewEntriesRef.current = options?.onNewEntries;
+  const onRefreshDoneRef = useRef(options?.onRefreshDone);
+  onRefreshDoneRef.current = options?.onRefreshDone;
   const busy = useRef(false);
   const again = useRef(false);
 
-  const refresh = useCallback(() => setData(loadSnapshot()), []);
+  const refresh = useCallback(() => {
+    const next = loadSnapshot();
+    knownEntriesRef.current = next.entries;
+    setData(next);
+    return next;
+  }, []);
 
   // Reads wallet SMS (when permitted) and drains any queued wallet push notifications.
-  const sync = useCallback(async (opts?: { sms?: boolean; notif?: boolean }) => {
-    if (!SmsReader) return;
+  const sync = useCallback(async (opts?: { sms?: boolean; notif?: boolean }): Promise<number> => {
+    if (!SmsReader) return 0;
     if (busy.current) {
       again.current = true;
-      return;
+      return 0;
     }
     busy.current = true;
+    let totalAdded = 0;
     try {
       do {
         again.current = false;
         const canSms = opts?.sms ?? true;
         const canNotif = opts?.notif ?? true;
+        const wasStarted = db.getSetting('started') !== null;
         if (canNotif) {
           const notifs = await SmsReader.drainNotifications();
           if (notifs.length > 0) db.saveMessages(notifs);
         }
         if (canSms) {
-          const firstTime = db.getSetting('started') === null;
+          const firstTime = !wasStarted;
           const newest = db.newestTime();
           if (firstTime) setPhase('reading');
           const list = await SmsReader.read(SENDER_NAMES, newest ? newest - DAY : 0);
@@ -189,7 +209,26 @@ export function useHisab() {
           }
           db.setSetting('started', '1');
         }
-        refresh();
+        const prev = knownEntriesRef.current;
+        const next = refresh();
+        if (wasStarted) {
+          const added = next.entries.filter((e) => {
+            if (e.manual !== null) return false;
+            return !prev.some(
+              (old) =>
+                old.id === e.id ||
+                (e.trxId !== '' && old.trxId === e.trxId) ||
+                (old.wallet === e.wallet &&
+                  old.direction === e.direction &&
+                  old.amount === e.amount &&
+                  Math.abs(old.time - e.time) < 10 * 60000),
+            );
+          });
+          if (added.length > 0) {
+            totalAdded += added.length;
+            onNewEntriesRef.current?.(added);
+          }
+        }
       } while (again.current);
     } catch (error) {
       console.warn('Could not read SMS', error); // saved entries stay on the screen
@@ -197,20 +236,22 @@ export function useHisab() {
       busy.current = false;
       setPhase('ready');
     }
+    return totalAdded;
   }, [refresh]);
 
-  const check = useCallback(async () => {
+  const check = useCallback(async (): Promise<number> => {
     const started = db.getSetting('started') !== null;
     if (!canRead) {
       setPhase(started ? 'ready' : 'welcome');
-      return;
+      return 0;
     }
     const ok = await PermissionsAndroid.check(READ_SMS);
     const notifOk = SmsReader?.isNotificationAccessEnabled() ?? false;
     setAllowed(ok);
     setNotifAllowed(notifOk);
-    if (ok || notifOk) await sync({ sms: ok, notif: notifOk });
-    else setPhase((now) => (now === 'blocked' ? now : started ? 'ready' : 'welcome'));
+    if (ok || notifOk) return sync({ sms: ok, notif: notifOk });
+    setPhase((now) => (now === 'blocked' ? now : started ? 'ready' : 'welcome'));
+    return 0;
   }, [canRead, sync]);
 
   const allow = useCallback(async () => {
@@ -241,10 +282,12 @@ export function useHisab() {
     return () => sub.remove();
   }, [allowed, notifAllowed, sync]);
 
-  const pullRefresh = useCallback(async () => {
+  const pullRefresh = useCallback(async (): Promise<number> => {
     setRefreshing(true);
     try {
-      await check();
+      const added = await check();
+      onRefreshDoneRef.current?.(added);
+      return added;
     } finally {
       setRefreshing(false);
     }
@@ -256,6 +299,11 @@ export function useHisab() {
     allowed,
     notifAllowed,
     notifBannerDismissed,
+    promptPosition,
+    setPromptPosition: (next: PromptPosition) => {
+      db.setSetting('prompt_position', next);
+      setPromptPositionState(next);
+    },
     monthlyBudget,
     setMonthlyBudget: (paisa: number) => {
       const clean = Math.max(0, Math.round(paisa));
@@ -270,16 +318,20 @@ export function useHisab() {
       db.setSetting('biometric_enabled', on ? '1' : '0');
       setBiometricPref(on);
     },
-    authenticateBiometric: async (promptMessage: string, cancelLabel: string): Promise<boolean> => {
+    authenticateBiometric: async (promptMessage: string, cancelLabel: string): Promise<'success' | 'cancelled' | 'failed'> => {
       try {
         const res = await LocalAuthentication.authenticateAsync({
           promptMessage,
           cancelLabel,
           disableDeviceFallback: true,
         });
-        return Boolean(res.success);
+        if (res.success) return 'success';
+        if (res.error === 'user_cancel' || res.error === 'system_cancel' || res.error === 'app_cancel') {
+          return 'cancelled';
+        }
+        return 'failed';
       } catch {
-        return false;
+        return 'failed';
       }
     },
     setPin: (pin: string) => {
@@ -468,13 +520,14 @@ export function useHisab() {
     allow,
     openNotifSettings: () => SmsReader?.openNotificationSettings(),
     skip,
-    save: (entry: Manual, category?: string | null) => {
+    save: (entry: Manual, category?: string | null): number => {
       const id = db.saveManual(entry);
       if (category !== undefined) {
         const prev = db.getEntryOverrides().find((o) => o.entryId === `h${id}`);
         db.saveEntryOverride(`h${id}`, category, prev?.label ?? null, prev?.note ?? null, prev?.excluded ?? null, prev?.kind ?? null);
       }
       refresh();
+      return id;
     },
     setExcluded: (entryId: string, excluded: boolean) => {
       const prev = db.getEntryOverrides().find((o) => o.entryId === entryId);
