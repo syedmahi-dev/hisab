@@ -1,7 +1,7 @@
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, FlatList, View } from 'react-native';
+import { Animated, Easing, FlatList, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { clock, dayKey, dayTitle, money, monthKey, readable, shortDay, times } from './format';
+import { clock, dayKey, dayTitle, money, monthKey, plain, readable, shortDay, times } from './format';
 import type { Classifier } from './classifier';
 import { type CustomCategory, Icon, iconFor, type IconName, resolveCategory } from './icons';
 import type { Entry } from './parser';
@@ -12,6 +12,23 @@ import { animateLayout, Money, T, Tap, Tile, useLayout, WalletMark } from './ui'
 export const counts = (e: Entry) => e.counted && e.returnedAt === null;
 export const noShares = (): Shares => ({ bkash: 0, nagad: 0, rocket: 0, bank: 0, cash: 0 });
 export const firstMonth = (entries: Entry[]) => monthKey(entries.length ? entries[entries.length - 1].time : Date.now());
+
+export function matchesQuery(e: Entry, raw: string): boolean {
+  const q = raw.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [
+    e.name,
+    e.rawName,
+    e.note,
+    e.trxId,
+    e.sms,
+    e.bankName ?? '',
+    plain(e.amount),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return hay.includes(q);
+}
 
 export function totals(entries: Entry[]) {
   const t = { in: 0, out: 0, fees: 0, count: 0, shares: noShares() };
@@ -242,16 +259,18 @@ function EntryRow({
   const small = back
     ? `Came back on ${shortDay(entry.returnedAt ?? 0)}`
     : `${context ? `${context} · ` : ''}${WALLET_NAMES[entry.wallet]}, ${when}`;
-  const isAllocatedCash = !entry.counted && entry.returnedAt === null && entry.wallet === 'cash' && entry.direction === 'out';
-  const right = isAllocatedCash
-    ? 'From cash out'
-    : !counts(entry)
-      ? 'Not counted'
-      : entry.fee
-        ? `fee ${money(entry.fee)}`
-        : entry.manual
-          ? 'By hand'
-          : '';
+  const isAllocatedCash = !entry.excluded && !entry.counted && entry.returnedAt === null && entry.wallet === 'cash' && entry.direction === 'out';
+  const right = entry.excluded
+    ? 'Excluded'
+    : isAllocatedCash
+      ? 'From cash out'
+      : !counts(entry)
+        ? 'Not counted'
+        : entry.fee
+          ? `fee ${money(entry.fee)}`
+          : entry.manual
+            ? 'By hand'
+            : '';
   return (
     <Tap
       label={`${titleOf(entry)}, ${entry.direction === 'in' ? 'received' : 'paid'} ${money(entry.amount)}, ${small}`}
@@ -394,10 +413,22 @@ type EntryListProps = {
   customCategories?: CustomCategory[];
   classifier?: Classifier;
   initialOpenKey?: string | null;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   onEntry: (entry: Entry) => void;
 };
 
-export function EntryList({ header, items, customCategories, classifier, initialOpenKey, onEntry }: EntryListProps) {
+export function EntryList({
+  header,
+  items,
+  customCategories,
+  classifier,
+  initialOpenKey,
+  refreshing,
+  onRefresh,
+  onEntry,
+}: EntryListProps) {
+  const c = useColors();
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { tablet, contentMax } = useLayout();
   const [open, setOpen] = useState<string | null>(initialOpenKey ?? null);
@@ -412,6 +443,18 @@ export function EntryList({ header, items, customCategories, classifier, initial
       keyExtractor={(item) => item.key}
       ListHeaderComponent={<View style={wrap}>{header}</View>}
       showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={Boolean(refreshing)}
+            onRefresh={onRefresh}
+            tintColor={c.soft}
+            colors={[c.ink]}
+            progressBackgroundColor={c.panel}
+          />
+        ) : undefined
+      }
       contentContainerStyle={{
         paddingLeft: Math.max(tablet ? 24 : 14, left + 10),
         paddingRight: Math.max(tablet ? 24 : 14, right + 10),

@@ -43,6 +43,7 @@ const PATHS = {
   moon: 'M19.6 14.8A8 8 0 0 1 9.2 4.4A8.2 8.2 0 1 0 19.6 14.8Z',
   check: 'M5 12.5L9.8 17.3L19 7.5',
   close: 'M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5',
+  search: 'M10.5 4.5A6 6 0 1 0 10.5 16.5A6 6 0 1 0 10.5 4.5ZM15 15L20 20',
 };
 export type IconName = keyof typeof PATHS;
 

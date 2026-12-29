@@ -8,7 +8,7 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.2.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.3.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)

@@ -57,6 +57,9 @@ try {
 try {
   db.execSync('ALTER TABLE entry_overrides ADD COLUMN note TEXT');
 } catch {}
+try {
+  db.execSync('ALTER TABLE entry_overrides ADD COLUMN excluded INTEGER');
+} catch {}
 
 export const getMessages = () => db.getAllSync<Message>('SELECT id, sender, time, body, choice FROM messages');
 export const getManual = () => db.getAllSync<Manual>('SELECT * FROM manual');
@@ -117,23 +120,27 @@ export function saveRule(match: string, category: string | null, label: string |
 }
 
 export const getEntryOverrides = () =>
-  db.getAllSync<EntryOverride>('SELECT entry_id AS entryId, category, label, note FROM entry_overrides');
+  db.getAllSync<EntryOverride>(
+    'SELECT entry_id AS entryId, category, label, note, excluded FROM entry_overrides',
+  );
 
 export function saveEntryOverride(
   entryId: string,
   category: string | null,
   label: string | null,
   note: string | null = null,
+  excluded: number | null = null,
 ) {
-  if (!category && !label && !note) {
+  if (!category && !label && !note && !excluded) {
     db.runSync('DELETE FROM entry_overrides WHERE entry_id = ?', entryId);
   } else {
     db.runSync(
-      'INSERT OR REPLACE INTO entry_overrides (entry_id, category, label, note) VALUES (?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO entry_overrides (entry_id, category, label, note, excluded) VALUES (?, ?, ?, ?, ?)',
       entryId,
       category,
       label,
       note,
+      excluded,
     );
   }
 }
@@ -152,7 +159,7 @@ export function deleteCustomCategory(id: string) {
     db.runSync('DELETE FROM rules WHERE category IS NULL AND (label IS NULL OR label = "") AND (note IS NULL OR note = "")');
     db.runSync('UPDATE entry_overrides SET category = NULL WHERE category = ?', id);
     db.runSync(
-      'DELETE FROM entry_overrides WHERE category IS NULL AND (label IS NULL OR label = "") AND (note IS NULL OR note = "")',
+      'DELETE FROM entry_overrides WHERE category IS NULL AND (label IS NULL OR label = "") AND (note IS NULL OR note = "") AND (excluded IS NULL OR excluded = 0)',
     );
   });
 }

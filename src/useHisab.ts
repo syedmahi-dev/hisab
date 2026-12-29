@@ -54,6 +54,7 @@ export function useHisab() {
   const [allowed, setAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => db.getSetting('notif_dismissed') === '1');
+  const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0, oldest: 0 });
   const [data, setData] = useState(loadSnapshot);
   const busy = useRef(false);
@@ -144,12 +145,23 @@ export function useHisab() {
     return () => sub.remove();
   }, [allowed, notifAllowed, sync]);
 
+  const pullRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await check();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [check]);
+
   return {
     ...data,
     phase,
     allowed,
     notifAllowed,
     notifBannerDismissed,
+    refreshing,
+    pullRefresh,
     dismissNotifBanner: () => {
       db.setSetting('notif_dismissed', '1');
       setNotifBannerDismissed(true);
@@ -164,8 +176,19 @@ export function useHisab() {
       const id = db.saveManual(entry);
       if (category !== undefined) {
         const prev = db.getEntryOverrides().find((o) => o.entryId === `h${id}`);
-        db.saveEntryOverride(`h${id}`, category, prev?.label ?? null, prev?.note ?? null);
+        db.saveEntryOverride(`h${id}`, category, prev?.label ?? null, prev?.note ?? null, prev?.excluded ?? null);
       }
+      refresh();
+    },
+    setExcluded: (entryId: string, excluded: boolean) => {
+      const prev = db.getEntryOverrides().find((o) => o.entryId === entryId);
+      db.saveEntryOverride(
+        entryId,
+        prev?.category ?? null,
+        prev?.label ?? null,
+        prev?.note ?? null,
+        excluded ? 1 : null,
+      );
       refresh();
     },
     classify: ({
@@ -184,11 +207,12 @@ export function useHisab() {
       const cleanLabel = label?.trim() ? label.trim() : null;
       const cleanCategory = category || null;
       const cleanNote = note?.trim() ? note.trim() : null;
+      const prevExcluded = db.getEntryOverrides().find((o) => o.entryId === entry.id)?.excluded ?? null;
       if (remember && entry.rawName.trim()) {
         db.saveRule(entry.rawName, cleanCategory, cleanLabel, cleanNote);
-        db.saveEntryOverride(entry.id, null, null, null);
+        db.saveEntryOverride(entry.id, null, null, null, prevExcluded);
       } else {
-        db.saveEntryOverride(entry.id, cleanCategory, cleanLabel, cleanNote);
+        db.saveEntryOverride(entry.id, cleanCategory, cleanLabel, cleanNote, prevExcluded);
       }
       refresh();
     },

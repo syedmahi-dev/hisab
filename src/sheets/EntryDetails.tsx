@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { clock, fullDay, money, readable, shortDay } from '../format';
 import type { Classifier } from '../classifier';
 import { type CustomCategory, Icon, resolveCategory } from '../icons';
@@ -14,12 +14,13 @@ type Props = {
   customCategories: CustomCategory[];
   classifier?: Classifier;
   onClassify: () => void;
+  onToggleExcluded: (excluded: boolean) => void;
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
 };
 
-export function EntryDetails({ entry, customCategories, classifier, onClassify, onEdit, onDelete, onClose }: Props) {
+export function EntryDetails({ entry, customCategories, classifier, onClassify, onToggleExcluded, onEdit, onDelete, onClose }: Props) {
   const c = useColors();
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
@@ -27,11 +28,13 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
   const why =
     entry.returnedAt !== null
       ? `This money came back on ${shortDay(entry.returnedAt)}, so it is not counted.`
-      : !entry.counted
-        ? 'This cash came from a cash out, so it is not counted twice.'
-        : entry.maybeTwice
-          ? 'An SMS shows the same amount on the same day. If it is the same payment, delete this one.'
-          : '';
+      : entry.excluded
+        ? 'Excluded from totals (self-transfer or pass-through).'
+        : !entry.counted
+          ? 'This cash came from a cash out, so it is not counted twice.'
+          : entry.maybeTwice
+            ? 'An SMS shows the same amount on the same day. If it is the same payment, delete this one.'
+            : '';
   return (
     <Sheet onClose={onClose}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4 }}>
@@ -124,6 +127,24 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
           </Fact>
         )}
       </Panel>
+
+      {entry.returnedAt === null && (
+        <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T size={14.5}>Exclude from totals</T>
+            <T size={12.5} soft>
+              For self-transfers or pass-through money.
+            </T>
+          </View>
+          <Switch
+            accessibilityLabel="Exclude from totals"
+            value={entry.excluded}
+            onValueChange={onToggleExcluded}
+            trackColor={{ true: c.button, false: c.faint }}
+            thumbColor={c.onButton}
+          />
+        </Panel>
+      )}
 
       {entry.sms !== '' && (
         <View style={{ gap: 6 }}>

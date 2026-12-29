@@ -23,7 +23,7 @@ const withWindowsObjectPathMax = (config) => {
 module.exports = withWindowsObjectPathMax({
   name: 'Hisab',
   slug: 'hisab',
-  version: '1.2.0',
+  version: '1.3.0',
   orientation: 'default',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',

@@ -24,7 +24,13 @@ export type Manual = {
 };
 
 export type Rule = { match: string; category: string | null; label: string | null; note?: string | null };
-export type EntryOverride = { entryId: string; category: string | null; label: string | null; note?: string | null };
+export type EntryOverride = {
+  entryId: string;
+  category: string | null;
+  label: string | null;
+  note?: string | null;
+  excluded?: number | null;
+};
 export type Overrides = { rules?: Record<string, Rule>; entryOverrides?: Record<string, EntryOverride> };
 
 export type Entry = Omit<Manual, 'id' | 'counted'> & {
@@ -34,12 +40,15 @@ export type Entry = Omit<Manual, 'id' | 'counted'> & {
   manual: Manual | null; // null means it came from an SMS
   trxId: string;
   counted: boolean;
+  excluded: boolean; // user-marked self-transfer or pass-through excluded from totals
+  bankName?: string; // normalized bank sender label for per-bank balance filtering
   returnedAt: number | null;
   maybeTwice: boolean;
 };
 
 export type ToCheck = { id: number; wallet: Wallet; time: number; body: string };
 export type Balances = Partial<Record<Wallet, { amount: number; time: number }>>;
+export type BankBalance = { key: string; name: string; amount: number; time: number };
 
 export type Sms = Pick<Manual, 'direction' | 'kind' | 'name' | 'note' | 'amount' | 'fee' | 'time'> & {
   result: 'entry' | 'check' | 'back' | 'skip';
@@ -92,6 +101,41 @@ export const walletOf = (sender: string): Wallet | null => {
   const clean = sender.trim().toLowerCase();
   return SENDERS[clean] ?? (BANK_SENDER_RE.test(clean) ? 'bank' : null);
 };
+
+const BANK_LABELS: [RegExp, string][] = [
+  [/ab\s*bank/i, 'AB Bank'],
+  [/ibbl|islami\s*bank/i, 'IBBL'],
+  [/brac\s*bank|bracbank/i, 'BRAC Bank'],
+  [/city\s*bank|citybank|citytouch/i, 'City Bank'],
+  [/\bebl\b|eastern\s*bank/i, 'EBL'],
+  [/\bdbbl\b|dutch[\s-]*bangla|nexuspay/i, 'DBBL'],
+  [/pubali/i, 'Pubali Bank'],
+  [/sonali/i, 'Sonali Bank'],
+  [/\bmtb\b/i, 'MTB'],
+  [/\bucb\b/i, 'UCB'],
+  [/prime\s*bank|primebank/i, 'Prime Bank'],
+  [/\bscb\b/i, 'SCB'],
+  [/\bhsbc\b/i, 'HSBC'],
+  [/\bsebl\b/i, 'SEBL'],
+  [/bank\s*asia|bankasia/i, 'Bank Asia'],
+  [/dhaka\s*bank|dhakabank/i, 'Dhaka Bank'],
+  [/trust\s*bank/i, 'Trust Bank'],
+  [/\bific\b/i, 'IFIC'],
+  [/jamuna\s*bank/i, 'Jamuna Bank'],
+  [/exim\s*bank/i, 'EXIM Bank'],
+  [/mercantile/i, 'Mercantile'],
+  [/one\s*bank/i, 'One Bank'],
+  [/\bnrbc?\b/i, 'NRBC'],
+  [/agrani/i, 'Agrani Bank'],
+  [/janata/i, 'Janata Bank'],
+  [/rupali/i, 'Rupali Bank'],
+  [/cellfin/i, 'CellFin'],
+];
+
+export function bankNameOf(sender: string): string {
+  const clean = sender.trim();
+  return BANK_LABELS.find(([re]) => re.test(clean))?.[1] ?? (clean || 'Bank');
+}
 
 const TK = String.raw`(?:Tk\.?|BDT|৳)\s*(\d[\d,]*(?:\.\d+)?)`;
 const ANY_AMOUNT = new RegExp(TK, 'i');
@@ -275,6 +319,7 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
   const entries: Entry[] = [];
   const toCheck: ToCheck[] = [];
   const balances: Balances = {};
+  const bankMap = new Map<string, BankBalance>();
   const seen = new Set<string>();
   const applyOverride = (id: string, rawName: string, rawNote: string) => {
     const rule = overrides?.rules?.[rawName.toLowerCase()];
@@ -287,7 +332,8 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
         : rule?.note !== undefined && rule.note !== null
           ? rule.note
           : rawNote;
-    return { rawName, name, category, note };
+    const excluded = ov?.excluded === 1;
+    return { rawName, name, category, note, excluded };
   };
 
   for (const m of [...messages].sort((a, b) => a.time - b.time || a.id - b.id)) {
@@ -295,7 +341,15 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     if (!wallet) continue;
     const sms = cache.get(m.id) ?? readSms(m.body, m.time);
     cache.set(m.id, sms);
-    if (sms.balance !== null) balances[wallet] = { amount: sms.balance, time: m.time };
+    const bankName = wallet === 'bank' ? bankNameOf(m.sender) : undefined;
+    if (sms.balance !== null) {
+      if (wallet === 'bank' && bankName) {
+        const bankKey = bankName.toLowerCase();
+        bankMap.set(bankKey, { key: bankKey, name: bankName, amount: sms.balance, time: m.time });
+      } else {
+        balances[wallet] = { amount: sms.balance, time: m.time };
+      }
+    }
 
     if (sms.result === 'back') {
       // The money came back, so mark the newest matching entry from the last 7 days.
@@ -332,6 +386,7 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     }
     seen.add(key);
     const id = `s${m.id}`;
+    const applied = applyOverride(id, name, sms.note);
     entries.push({
       id,
       manual: null,
@@ -343,11 +398,20 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       time: sms.time,
       sms: m.body,
       trxId: sms.trxId,
-      counted: true,
+      bankName,
+      counted: !applied.excluded,
       returnedAt: null,
       maybeTwice: false,
-      ...applyOverride(id, name, sms.note),
+      ...applied,
     });
+  }
+
+  const bankBalances = [...bankMap.values()].sort((a, b) => b.time - a.time);
+  if (bankBalances.length > 0) {
+    balances.bank = {
+      amount: bankBalances.reduce((sum, b) => sum + b.amount, 0),
+      time: Math.max(...bankBalances.map((b) => b.time)),
+    };
   }
 
   for (const m of manual) {
@@ -364,13 +428,14 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       );
     const trxId = (TRX_ID.exec(m.sms)?.[1] ?? '').toUpperCase();
     const entryId = `h${id}`;
+    const applied = applyOverride(entryId, name, note);
     entries.push({
       ...rest,
-      ...applyOverride(entryId, name, note),
+      ...applied,
       id: entryId,
       manual: m,
       trxId,
-      counted: counted === 1,
+      counted: counted === 1 && !applied.excluded,
       returnedAt: null,
       maybeTwice,
     });
@@ -378,5 +443,5 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
 
   entries.reverse(); // so the later message comes first when two have the same minute
   entries.sort((a, b) => b.time - a.time);
-  return { entries, toCheck: toCheck.reverse(), balances };
+  return { entries, toCheck: toCheck.reverse(), balances, bankBalances };
 }

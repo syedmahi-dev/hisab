@@ -1,33 +1,55 @@
 import { useMemo, useRef, useState } from 'react';
-import { Animated, Easing, View } from 'react-native';
+import { Animated, Easing, TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
 import { clock, dayTitle, monthKey } from '../format';
 import { Icon } from '../icons';
-import { byCategory, byDay, EntryList, firstMonth, totals } from '../lists';
+import { byCategory, byDay, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Wallet } from '../parser';
 import { iconTone, useColors, useThemeMode, WALLET_NAMES, WALLETS } from '../theme';
 import { animateLayout, Banner, Logo, Money, MonthBar, Panel, T, Tap, Tile, useLayout, WalletMark } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth, NoMessages } from './Start';
 
+type WalletCard = { id: string; wallet: Wallet; bankKey?: string; label: string; amount: number; time: number };
+type FilterSelection = { id: string; wallet: Wallet; bankKey?: string } | null;
+
 export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenProps) {
   const c = useColors();
   const { setMode } = useThemeMode();
   const { tablet } = useLayout();
-  const { entries, balances, toCheck, canRead, allowed, notifAllowed, notifBannerDismissed, customCategories, classifier } = hisab;
+  const {
+    entries,
+    balances,
+    bankBalances,
+    toCheck,
+    canRead,
+    allowed,
+    notifAllowed,
+    notifBannerDismissed,
+    refreshing,
+    pullRefresh,
+    customCategories,
+    classifier,
+  } = hisab;
   const [hidden, setHidden] = useState(false);
-  const [walletFilter, setWalletFilter] = useState<Wallet | null>(null);
+  const [walletFilter, setWalletFilter] = useState<FilterSelection>(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
   const themeSpin = useRef(new Animated.Value(0)).current;
   const maskFade = useRef(new Animated.Value(1)).current;
 
   const shown = useMemo(
     () =>
-      entries.filter(
-        (e) =>
-          (month === null || monthKey(e.time) === month) &&
-          (walletFilter === null || e.wallet === walletFilter),
-      ),
-    [entries, month, walletFilter],
+      entries.filter((e) => {
+        if (month !== null && monthKey(e.time) !== month) return false;
+        if (walletFilter) {
+          if (e.wallet !== walletFilter.wallet) return false;
+          if (walletFilter.bankKey && (e.bankName ?? '').toLowerCase() !== walletFilter.bankKey) return false;
+        }
+        if (query.trim() && !matchesQuery(e, query)) return false;
+        return true;
+      }),
+    [entries, month, walletFilter, query],
   );
   const items = useMemo(() => byDay(shown), [shown]);
   const topCategories = useMemo(
@@ -44,15 +66,25 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
   const net = t.in - t.out;
   const months = useMemo(() => [...new Set(entries.map((e) => monthKey(e.time)))], [entries]);
 
-  // Total money is the balance written in the latest SMS from each wallet.
-  const wallets = WALLETS.flatMap((wallet) => {
+  // Expand "bank" into per-bank cards whenever individual bank balances exist.
+  const walletCards: WalletCard[] = WALLETS.flatMap<WalletCard>((wallet) => {
+    if (wallet === 'bank' && bankBalances.length > 0) {
+      return bankBalances.map((b) => ({
+        id: `bank:${b.key}`,
+        wallet: 'bank' as const,
+        bankKey: b.key,
+        label: b.name,
+        amount: b.amount,
+        time: b.time,
+      }));
+    }
     const balance = balances[wallet];
-    return balance ? [{ wallet, ...balance }] : [];
+    return balance ? [{ id: wallet, wallet, label: WALLET_NAMES[wallet], amount: balance.amount, time: balance.time }] : [];
   });
-  const total = wallets.reduce((all, w) => all + w.amount, 0);
-  const latest = Math.max(0, ...wallets.map((w) => w.time));
+  const total = walletCards.reduce((all, w) => all + w.amount, 0);
+  const latest = Math.max(0, ...walletCards.map((w) => w.time));
   const day = dayTitle(latest);
-  const nothing = entries.length === 0 && wallets.length === 0 && toCheck.length === 0;
+  const nothing = entries.length === 0 && walletCards.length === 0 && toCheck.length === 0;
 
   const toggleTheme = () => {
     themeSpin.setValue(0);
@@ -68,14 +100,20 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
     setHidden((prev) => !prev);
   };
 
-  const toggleWallet = (wallet: Wallet) => {
+  const toggleWallet = (card: WalletCard) => {
     animateLayout();
-    setWalletFilter((prev) => (prev === wallet ? null : wallet));
+    setWalletFilter((prev) => (prev?.id === card.id ? null : { id: card.id, wallet: card.wallet, bankKey: card.bankKey }));
+  };
+
+  const toggleSearch = () => {
+    animateLayout();
+    if (searching) setQuery('');
+    setSearching((prev) => !prev);
   };
 
   const header = (
     <View style={{ gap: 10 }}>
-      {/* Top bar: brand on left, 1-tap theme toggle + developer icon on right */}
+      {/* Top bar: brand on left, search + 1-tap theme toggle + developer icon on right */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 4 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Logo size={26} />
@@ -84,10 +122,21 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
           </T>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Tap
-            label={c.dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            onPress={toggleTheme}
-          >
+          <Tap label={searching ? 'Close search' : 'Search entries'} onPress={toggleSearch}>
+            <Panel
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                borderColor: searching ? c.ink : c.edge,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Icon name={searching ? 'close' : 'search'} size={18} color={c.ink} />
+            </Panel>
+          </Tap>
+          <Tap label={c.dark ? 'Switch to light mode' : 'Switch to dark mode'} onPress={toggleTheme}>
             <Panel style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }}>
               <Animated.View
                 style={{
@@ -108,6 +157,44 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
           </Tap>
         </View>
       </View>
+
+      {searching && (
+        <Panel
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 14,
+            minHeight: 46,
+            borderRadius: 18,
+          }}
+        >
+          <Icon name="search" size={17} color={c.soft} />
+          <TextInput
+            autoFocus
+            accessibilityLabel="Search entries"
+            placeholder="Search store, number, TrxID..."
+            placeholderTextColor={c.soft}
+            selectionColor={c.ink}
+            value={query}
+            onChangeText={setQuery}
+            maxFontSizeMultiplier={1.4}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              padding: 0,
+              color: c.ink,
+              fontFamily: 'Geist_400Regular',
+              fontSize: 15,
+            }}
+          />
+          {query !== '' && (
+            <Tap label="Clear search" onPress={() => setQuery('')} style={{ padding: 6 }}>
+              <Icon name="close" size={16} color={c.soft} />
+            </Tap>
+          )}
+        </Panel>
+      )}
 
       {/* HEAT POINT 1: Hero balance (tap to hide/show) + quiet timestamp */}
       <Tap
@@ -132,20 +219,20 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
         </T>
       </Tap>
 
-      {/* HEAT POINT 2: Tappable wallet balance strip */}
-      {wallets.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: !tablet && wallets.length >= 4 ? 'wrap' : 'nowrap', gap: 8 }}>
-          {wallets.map((w) => {
-            const active = walletFilter === w.wallet;
+      {/* HEAT POINT 2: Tappable wallet & per-bank balance strip */}
+      {walletCards.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: !tablet && walletCards.length >= 4 ? 'wrap' : 'nowrap', gap: 8 }}>
+          {walletCards.map((w) => {
+            const active = walletFilter?.id === w.id;
             return (
               <Tap
-                key={w.wallet}
-                label={`${WALLET_NAMES[w.wallet]} balance. ${active ? 'Clear filter' : 'Filter by wallet'}`}
+                key={w.id}
+                label={`${w.label} balance. ${active ? 'Clear filter' : 'Filter by wallet'}`}
                 selected={active}
-                onPress={() => toggleWallet(w.wallet)}
+                onPress={() => toggleWallet(w)}
                 style={{
-                  flex: !tablet && wallets.length >= 4 ? undefined : 1,
-                  flexBasis: !tablet && wallets.length >= 4 ? '46%' : undefined,
+                  flex: !tablet && walletCards.length >= 4 ? undefined : 1,
+                  flexBasis: !tablet && walletCards.length >= 4 ? '46%' : undefined,
                   flexGrow: 1,
                   minWidth: 0,
                   gap: 3,
@@ -159,7 +246,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                   <WalletMark wallet={w.wallet} />
                   <T size={12.5} soft={!active} medium={active} lines={1}>
-                    {WALLET_NAMES[w.wallet]}
+                    {w.label}
                   </T>
                 </View>
                 {hidden ? (
@@ -298,7 +385,12 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
           })}
         </Panel>
       )}
-      {items.length === 0 && !nothing && <EmptyMonth month={month} months={months} onGo={setMonth} />}
+      {items.length === 0 && query.trim() !== '' && (
+        <Panel style={{ padding: 16 }}>
+          <T soft>{`No entries match "${query.trim()}".`}</T>
+        </Panel>
+      )}
+      {items.length === 0 && query.trim() === '' && !nothing && <EmptyMonth month={month} months={months} onGo={setMonth} />}
     </View>
   );
 
@@ -308,6 +400,8 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
       items={items}
       customCategories={customCategories}
       classifier={classifier}
+      refreshing={refreshing}
+      onRefresh={pullRefresh}
       onEntry={(e) => open({ sheet: 'entry', id: e.id })}
     />
   );

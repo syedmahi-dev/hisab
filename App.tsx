@@ -145,6 +145,7 @@ function Main() {
             customCategories={hisab.customCategories}
             classifier={hisab.classifier}
             onClassify={() => setSheet({ sheet: 'classify', id: entry.id })}
+            onToggleExcluded={(excluded) => hisab.setExcluded(entry.id, excluded)}
             onEdit={() => setSheet({ sheet: 'add', edit: entry })}
             onDelete={() => {
               if (entry.manual) hisab.remove(entry.manual.id);

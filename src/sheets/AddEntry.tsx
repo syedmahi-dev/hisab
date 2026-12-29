@@ -1,7 +1,7 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Platform, Switch, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Switch, TextInput, View } from 'react-native';
 import { clock, dayTitle, plain } from '../format';
 import { type CustomCategory, Icon, OUT_CATEGORIES } from '../icons';
 import { amountFrom, type Direction, type Entry, guessWallet, type Kind, KIND_NAMES, type Manual, readSms, type Wallet } from '../parser';
@@ -65,7 +65,8 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
   const [note, setNote] = useState(edit?.note ?? '');
   const [time, setTime] = useState(edit?.time ?? Date.now());
   const [sms, setSms] = useState(edit?.sms ?? '');
-  const [fromCashOut, setFromCashOut] = useState(edit ? edit.counted === 0 : true);
+  const hasRecentCashOut = entries.some((e) => e.kind === 'cashout' && Date.now() - e.time < 14 * 86400000);
+  const [fromCashOut, setFromCashOut] = useState(edit ? edit.counted === 0 : hasRecentCashOut);
   const [category, setCategory] = useState<string>(initialCategory ?? 'auto');
   const [error, setError] = useState('');
 
@@ -192,7 +193,7 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
           <T size={14} soft>
             Category
           </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
             <Tap
               label="Auto"
               selected={category === 'auto'}
@@ -238,7 +239,7 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
                 </Tap>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
       )}
       <View style={{ gap: 6 }}>

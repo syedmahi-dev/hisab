@@ -300,3 +300,44 @@ test('Bank OTP containing BDT amount is skipped', () => {
   const { entries } = build([msg], []);
   assert.equal(entries.length, 0);
 });
+
+test('excluded entry override marks counted false without losing note or category', () => {
+  const msg = sms(
+    'bKash',
+    'You have received deposit from iBanking of Tk 5,000.00 from AB BANK. Fee Tk 0.00. Balance Tk 9,000.00. TrxID EXC123456 at 08/12/2026 12:00',
+    NOW,
+  );
+  const entryId = `s${msg.id}`;
+  const { entries } = build([msg], [], {
+    entryOverrides: {
+      [entryId]: { entryId, category: 'other', label: 'Self transfer', note: 'Bank to bKash', excluded: 1 },
+    },
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].excluded, true);
+  assert.equal(entries[0].counted, false);
+  assert.equal(entries[0].name, 'Self transfer');
+  assert.equal(entries[0].note, 'Bank to bKash');
+});
+
+test('multiple banks keep separate bankBalances and sum into balances.bank', () => {
+  const ab = sms(
+    'AB BANK',
+    'Your A/C ***111 credited BDT 10,000.00 as Salary. Avl Bal: BDT 25,000.00.',
+    NOW,
+  );
+  const ibbl = sms(
+    'IBBL',
+    'Your A/C ***222 debited BDT 1,500.00 for POS purchase at SHWAPNO. Balance: BDT 12,500.00.',
+    NOW + 60000,
+  );
+  const { balances, bankBalances, entries } = build([ab, ibbl], []);
+  assert.equal(bankBalances.length, 2);
+  assert.equal(bankBalances[0].name, 'IBBL');
+  assert.equal(bankBalances[0].amount, 1250000);
+  assert.equal(bankBalances[1].name, 'AB Bank');
+  assert.equal(bankBalances[1].amount, 2500000);
+  assert.equal(balances.bank.amount, 3750000);
+  assert.equal(entries[0].bankName, 'IBBL');
+  assert.equal(entries[1].bankName, 'AB Bank');
+});

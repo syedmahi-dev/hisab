@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
 import { money, monthKey, times } from '../format';
-import { byCategory, byDay, byName, EntryList, firstMonth, totals } from '../lists';
+import { Icon } from '../icons';
+import { byCategory, byDay, byName, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Direction, Kind } from '../parser';
-import { animateLayout, Chips, Money, MonthBar, Panel, Pill, T, useLayout } from '../ui';
+import { useColors } from '../theme';
+import { animateLayout, Chips, Money, MonthBar, Panel, Pill, T, Tap, useLayout } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth } from './Start';
 
@@ -47,10 +49,13 @@ export function MoneyList({
   focusCategory,
   onClearFocus,
 }: ScreenProps & { direction: Direction; focusCategory?: string | null; onClearFocus?: () => void }) {
+  const c = useColors();
   const { tablet } = useLayout();
   const [filter, setFilter] = useState<Filter>('all');
   const [group, setGroup] = useState<GroupMode>(direction === 'out' ? 'category' : 'name');
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (direction !== 'out' || focusCategory === undefined) return;
@@ -69,8 +74,14 @@ export function MoneyList({
 
   const mine = useMemo(() => hisab.entries.filter((e) => e.direction === direction), [hisab.entries, direction]);
   const shown = useMemo(
-    () => mine.filter((e) => (month === null || monthKey(e.time) === month) && (filter === 'all' || e.kind === filter)),
-    [mine, month, filter],
+    () =>
+      mine.filter(
+        (e) =>
+          (month === null || monthKey(e.time) === month) &&
+          (filter === 'all' || e.kind === filter) &&
+          (!query.trim() || matchesQuery(e, query)),
+      ),
+    [mine, month, filter, query],
   );
   const months = useMemo(() => [...new Set(mine.map((e) => monthKey(e.time)))], [mine]);
   const bars = useMemo(() => barsFor(shown, month), [shown, month]);
@@ -99,22 +110,81 @@ export function MoneyList({
     setGroup(next);
   };
 
+  const toggleSearch = () => {
+    animateLayout();
+    if (searching) setQuery('');
+    setSearching((prev) => !prev);
+  };
+
   const header = (
     <View style={{ gap: 8, paddingBottom: group !== 'day' ? 8 : 0 }}>
-      <View style={{ paddingLeft: 4 }}>
-        <MonthBar
-          month={month}
-          first={firstMonth(hisab.entries)}
-          last={monthKey(Date.now())}
-          onChange={setMonth}
-          onOpen={() => open({ sheet: 'months' })}
-        />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <MonthBar
+            month={month}
+            first={firstMonth(hisab.entries)}
+            last={monthKey(Date.now())}
+            onChange={setMonth}
+            onOpen={() => open({ sheet: 'months' })}
+          />
+        </View>
+        <Tap label={searching ? 'Close search' : 'Search entries'} onPress={toggleSearch}>
+          <Panel
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              borderColor: searching ? c.ink : c.edge,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Icon name={searching ? 'close' : 'search'} size={17} color={c.ink} />
+          </Panel>
+        </Tap>
       </View>
+      {searching && (
+        <Panel
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 14,
+            minHeight: 46,
+            borderRadius: 18,
+          }}
+        >
+          <Icon name="search" size={17} color={c.soft} />
+          <TextInput
+            autoFocus
+            accessibilityLabel="Search entries"
+            placeholder="Search store, number, TrxID..."
+            placeholderTextColor={c.soft}
+            selectionColor={c.ink}
+            value={query}
+            onChangeText={setQuery}
+            maxFontSizeMultiplier={1.4}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              padding: 0,
+              color: c.ink,
+              fontFamily: 'Geist_400Regular',
+              fontSize: 15,
+            }}
+          />
+          {query !== '' && (
+            <Tap label="Clear search" onPress={() => setQuery('')} style={{ padding: 6 }}>
+              <Icon name="close" size={16} color={c.soft} />
+            </Tap>
+          )}
+        </Panel>
+      )}
       <View style={{ gap: 5, paddingHorizontal: 4, paddingBottom: 6 }}>
         <T size={14} soft>
           {filter === 'all' ? everything : (FILTERS[direction].find(([id]) => id === filter)?.[1] ?? everything)}
         </T>
-        <Money paisa={t[direction]} size={48} />
+        <Money paisa={t[direction]} size={48} color={direction === 'in' && t[direction] > 0 ? c.positive : undefined} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           <Pill>{times(t.count)}</Pill>
           {t.fees > 0 && <Pill>{`${money(t.fees)} fees`}</Pill>}
@@ -125,8 +195,13 @@ export function MoneyList({
       </Panel>
       <Chips options={FILTERS[direction]} value={filter} onChange={onFilter} />
       <Chips options={GROUPS[direction]} value={group} onChange={onGroup} />
-      {items.length === 0 && filter === 'all' && <EmptyMonth month={month} months={months} onGo={setMonth} />}
-      {items.length === 0 && filter !== 'all' && (
+      {items.length === 0 && query.trim() !== '' && (
+        <Panel style={{ padding: 16, marginTop: 8 }}>
+          <T soft>{`No entries match "${query.trim()}".`}</T>
+        </Panel>
+      )}
+      {items.length === 0 && query.trim() === '' && filter === 'all' && <EmptyMonth month={month} months={months} onGo={setMonth} />}
+      {items.length === 0 && query.trim() === '' && filter !== 'all' && (
         <Panel style={{ padding: 16, marginTop: 8 }}>
           <T soft>Nothing here for this time.</T>
         </Panel>
@@ -141,6 +216,8 @@ export function MoneyList({
       customCategories={hisab.customCategories}
       classifier={hisab.classifier}
       initialOpenKey={openKey}
+      refreshing={hisab.refreshing}
+      onRefresh={hisab.pullRefresh}
       onEntry={(e) => open({ sheet: 'entry', id: e.id })}
     />
   );
