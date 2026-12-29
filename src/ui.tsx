@@ -1,10 +1,12 @@
 import { BlurView } from 'expo-blur';
-import { type ComponentRef, createContext, type ReactNode, type RefObject, useContext, useEffect, useRef } from 'react';
+import { type ComponentRef, createContext, type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  BackHandler,
   Easing,
   KeyboardAvoidingView,
   LayoutAnimation,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -178,14 +180,21 @@ type GlassProps = { children: ReactNode; radius: number; sheet?: boolean; style?
 export function Glass({ children, radius, sheet, style }: GlassProps) {
   const c = useColors();
   const target = useContext(BlurTarget);
+  const [blurReady, setBlurReady] = useState(false);
+  useEffect(() => {
+    if (!CAN_BLUR) return;
+    const frame = requestAnimationFrame(() => setBlurReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const color = CAN_BLUR ? (sheet ? c.sheet : c.bar) : c.solid;
   const boxShadow = sheet ? '0px 24px 60px rgba(10,14,28,0.30)' : '0px 14px 34px rgba(10,14,28,0.16)';
   return (
     <View style={[{ flexShrink: 1, borderRadius: radius, boxShadow }, style]}>
       <BlurView
         blurTarget={target ?? undefined}
-        blurMethod="dimezisBlurViewSdk31Plus"
-        intensity={sheet ? 75 : 68}
+        blurMethod={CAN_BLUR && blurReady ? 'dimezisBlurViewSdk31Plus' : 'none'}
+        blurReductionFactor={2}
+        intensity={sheet ? 90 : 80}
         tint={c.dark ? 'dark' : 'light'}
         style={{ flexShrink: 1, borderRadius: radius, borderWidth: 1, borderColor: c.edge, overflow: 'hidden' }}
       >
@@ -520,15 +529,16 @@ export function TopScrim() {
   const c = useColors();
   const { top } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const scrimHeight = top + 16;
+  const scrimHeight = top + 22;
   if (width <= 0 || scrimHeight <= 0) return null;
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: scrimHeight }}>
       <Svg width={width} height={scrimHeight}>
         <Defs>
           <LinearGradient id="top-scrim" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={c.base} stopOpacity={0.94} />
-            <Stop offset="0.65" stopColor={c.base} stopOpacity={0.65} />
+            <Stop offset="0" stopColor={c.base} stopOpacity={1} />
+            <Stop offset="0.58" stopColor={c.base} stopOpacity={0.96} />
+            <Stop offset="0.82" stopColor={c.base} stopOpacity={0.48} />
             <Stop offset="1" stopColor={c.base} stopOpacity={0} />
           </LinearGradient>
         </Defs>
@@ -608,7 +618,52 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { height, tablet, sheetMax } = useLayout();
   const up = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current;
+  const scrollY = useRef(0);
+  const closing = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const maxHeight = Math.max(240, height - top - bottom - 24);
+
+  const dismiss = useRef(() => {
+    if (closing.current) return;
+    closing.current = true;
+    Animated.parallel([
+      Animated.timing(up, { toValue: 0, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(dragY, { toValue: 180, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+    ]).start(() => onCloseRef.current());
+  }).current;
+
+  const onDragMove = (_: unknown, g: { dy: number }) => {
+    dragY.setValue(g.dy > 0 ? g.dy : g.dy * 0.18);
+  };
+  const onDragEnd = (_: unknown, g: { dy: number; vy: number }) => {
+    if (g.dy > 90 || g.vy > 0.75) {
+      dismiss();
+    } else {
+      Animated.spring(dragY, { toValue: 0, damping: 22, stiffness: 280, useNativeDriver: true }).start();
+    }
+  };
+
+  const handlePan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 4,
+      onPanResponderMove: onDragMove,
+      onPanResponderRelease: onDragEnd,
+      onPanResponderTerminate: onDragEnd,
+    }),
+  ).current;
+
+  const bodyPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => !tablet && scrollY.current <= 0 && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.2,
+      onPanResponderMove: onDragMove,
+      onPanResponderRelease: onDragEnd,
+      onPanResponderTerminate: onDragEnd,
+    }),
+  ).current;
+
   useEffect(() => {
     Animated.spring(up, {
       toValue: 1,
@@ -618,10 +673,28 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
       useNativeDriver: true,
     }).start();
   }, [up]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismiss();
+      return true;
+    });
+    return () => sub.remove();
+  }, [dismiss]);
+
+  const backdropOpacity = Animated.multiply(
+    up,
+    dragY.interpolate({ inputRange: [0, 320], outputRange: [1, 0], extrapolate: 'clamp' }),
+  );
+  const translateY = Animated.add(
+    up.interpolate({ inputRange: [0, 1], outputRange: [tablet ? 28 : 80, 0] }),
+    dragY,
+  );
+
   return (
     <KeyboardAvoidingView behavior="padding" style={StyleSheet.absoluteFill}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.dim, opacity: up }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1 }} />
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.dim, opacity: backdropOpacity }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={dismiss} style={{ flex: 1 }} />
       </Animated.View>
       <View
         pointerEvents="box-none"
@@ -636,28 +709,33 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
         }}
       >
         <Animated.View
+          {...bodyPan.panHandlers}
           style={{
             width: '100%',
             maxWidth: tablet ? sheetMax : undefined,
             maxHeight,
             flexShrink: 1,
-            transform: [{ translateY: up.interpolate({ inputRange: [0, 1], outputRange: [tablet ? 28 : 60, 0] }) }],
+            transform: [{ translateY }],
           }}
         >
           <Glass radius={30} sheet>
             {!tablet && (
-              <View
-                style={{ alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginTop: 9, marginBottom: 6, backgroundColor: c.faint }}
-              />
+              <View {...handlePan.panHandlers} style={{ paddingTop: 10, paddingBottom: 10, alignItems: 'center' }}>
+                <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: c.faint }} />
+              </View>
             )}
             <ScrollView
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={(e) => {
+                scrollY.current = e.nativeEvent.contentOffset.y;
+              }}
               style={{ flexShrink: 1 }}
               contentContainerStyle={{
                 gap: 12,
                 padding: tablet ? 20 : 14,
-                paddingTop: tablet ? 20 : 6,
+                paddingTop: tablet ? 20 : 2,
                 paddingBottom: tablet ? 20 : 14 + bottom,
               }}
             >
