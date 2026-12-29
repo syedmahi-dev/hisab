@@ -9,7 +9,6 @@ import { amountFrom } from '../parser';
 import { type ThemeMode, useColors, useThemeMode } from '../theme';
 import { animateLayout, Button, Chips, Panel, Sheet, T, Tap, Tile } from '../ui';
 import type { Hisab } from '../useHisab';
-import { PinLock } from './PinLock';
 
 const short = (link: string) => link.replace(/^https?:\/\/(www\.)?/, '');
 const ROWS: { icon: IconName; title: string; text: string; link: string }[] = [
@@ -31,9 +30,14 @@ const LANGS: readonly (readonly [Lang, string])[] = [
   ['bn', 'বাংলা'],
 ];
 
-type Props = { hisab: Hisab; month: number | null; onClose: () => void };
+type Props = {
+  hisab: Hisab;
+  month: number | null;
+  onRequestPinFlow: (flow: 'setup' | 'change' | 'disable') => void;
+  onClose: () => void;
+};
 
-export function Contact({ hisab, month, onClose }: Props) {
+export function Contact({ hisab, month, onRequestPinFlow, onClose }: Props) {
   const c = useColors();
   const str = useT();
   const { mode, setMode } = useThemeMode();
@@ -41,15 +45,8 @@ export function Contact({ hisab, month, onClose }: Props) {
   const [budgetText, setBudgetText] = useState(hisab.monthlyBudget > 0 ? plain(hisab.monthlyBudget) : '');
   const [status, setStatus] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [showRules, setShowRules] = useState(false);
-  const [pinSetup, setPinSetup] = useState(false);
   const [editingCat, setEditingCat] = useState<{ id: string; name: string; icon: IconName } | null>(null);
 
-  const initials = developer.name
-    .split(' ')
-    .map((word) => word.charAt(0))
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
   const rows = ROWS.filter((row) => row.text !== '');
   const ruleList = Object.values(hisab.rules);
 
@@ -91,51 +88,16 @@ export function Contact({ hisab, month, onClose }: Props) {
     setStatus({ text: res.message, tone: res.ok ? 'ok' : 'err' });
   };
 
-  if (pinSetup) {
-    return (
-      <PinLock
-        mode="setup"
-        onSuccess={(pin) => {
-          hisab.setPin(pin);
-          setPinSetup(false);
-          setStatus({ text: '4-digit PIN enabled.', tone: 'ok' });
-        }}
-        onCancel={() => setPinSetup(false)}
-      />
-    );
-  }
-
   return (
     <Sheet onClose={onClose}>
-      {/* Developer identity + quiet verified offline tick */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4 }}>
-        <Tile size={54}>
-          <T size={19} medium>
-            {initials}
-          </T>
-        </Tile>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <T size={19} medium>
-              {developer.name}
-            </T>
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                backgroundColor: c.positiveSoft,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Icon name="check" size={12} color={c.positive} />
-            </View>
-          </View>
-          <T size={13.5} soft>
-            {`${developer.about} · Works offline`}
-          </T>
-        </View>
+      {/* Settings Header */}
+      <View style={{ gap: 2, paddingHorizontal: 4 }}>
+        <T size={20} medium>
+          {str.settings}
+        </T>
+        <T size={12.5} soft>
+          {str.storedLocally(developer.version)}
+        </T>
       </View>
 
       {/* Appearance & Language */}
@@ -203,36 +165,60 @@ export function Contact({ hisab, month, onClose }: Props) {
         </View>
       </Panel>
 
-      {/* Local 4-digit PIN lock */}
-      <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 20 }}>
-        <Tile size={38} tone={hisab.pinEnabled ? { fg: c.positive, bg: c.positiveSoft } : undefined}>
-          <Icon name="lock" size={18} color={hisab.pinEnabled ? c.positive : c.ink} />
-        </Tile>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T size={14} medium>
-            {str.appLock}
-          </T>
-          <T size={12} soft>
-            {hisab.pinEnabled ? str.pinEnabled : str.pinDisabled}
-          </T>
+      {/* Local 4-digit PIN & Fingerprint lock */}
+      <Panel style={{ gap: 10, padding: 12, borderRadius: 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Tile size={38} tone={hisab.pinEnabled ? { fg: c.positive, bg: c.positiveSoft } : undefined}>
+            <Icon name="lock" size={18} color={hisab.pinEnabled ? c.positive : c.ink} />
+          </Tile>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T size={14} medium>
+              {str.appLock}
+            </T>
+            <T size={12} soft>
+              {hisab.biometricEnabled ? str.pinBioOnStatus : hisab.pinEnabled ? str.pinOnStatus : str.pinOffStatus}
+            </T>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Button small quiet onPress={() => onRequestPinFlow(hisab.pinEnabled ? 'change' : 'setup')}>
+              {hisab.pinEnabled ? str.changePin : str.setPin}
+            </Button>
+            {hisab.pinEnabled && (
+              <Button small quiet onPress={() => onRequestPinFlow('disable')}>
+                {str.turnOff}
+              </Button>
+            )}
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <Button small quiet onPress={() => setPinSetup(true)}>
-            {hisab.pinEnabled ? str.changePin : str.setPin}
-          </Button>
-          {hisab.pinEnabled && (
+        {hisab.pinEnabled && hisab.biometricAvailable && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingTop: 10,
+              borderTopWidth: 1,
+              borderTopColor: c.hair,
+            }}
+          >
+            <Icon name="fingerprint" size={18} color={hisab.biometricEnabled ? c.positive : c.soft} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T size={13.5} medium>
+                {str.fingerprintUnlock}
+              </T>
+              <T size={11.5} soft>
+                {str.fingerprintSub}
+              </T>
+            </View>
             <Button
               small
-              quiet
-              onPress={() => {
-                hisab.clearPin();
-                setStatus({ text: 'PIN lock turned off.', tone: 'ok' });
-              }}
+              quiet={!hisab.biometricEnabled}
+              onPress={() => hisab.setBiometricEnabled(!hisab.biometricEnabled)}
             >
-              {str.turnOff}
+              {hisab.biometricEnabled ? 'On' : 'Off'}
             </Button>
-          )}
-        </View>
+          </View>
+        )}
       </Panel>
 
       {/* Offline Backup & CSV Export */}
@@ -378,39 +364,48 @@ export function Contact({ hisab, month, onClose }: Props) {
         </View>
       )}
 
-      {/* Developer Contact Links */}
-      {rows.length > 0 && (
-        <Panel style={{ padding: 4 }}>
-          {rows.map((row) => (
-            <Tap
-              key={row.title}
-              label={`${row.title}, ${row.text}`}
-              onPress={() => {
-                Linking.openURL(row.link).catch(() =>
-                  setStatus({ text: `No app on this phone can open ${row.title}.`, tone: 'err' }),
-                );
-              }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 7, paddingRight: 12 }}
-            >
-              <Tile>
-                <Icon name={row.icon} size={20} color={c.ink} />
-              </Tile>
-              <View style={{ flex: 1 }}>
-                <T medium>{row.title}</T>
-                <T size={13} soft lines={1}>
-                  {row.text}
-                </T>
-              </View>
-              <Icon name="next" size={16} color={c.soft} />
-            </Tap>
-          ))}
+      {/* About & developer */}
+      <View style={{ gap: 8, paddingTop: 4 }}>
+        <View style={{ paddingHorizontal: 4 }}>
+          <T size={13} soft>
+            {str.aboutDeveloper}
+          </T>
+        </View>
+        <Panel style={{ gap: 2, padding: 14, borderRadius: 20 }}>
+          <T size={14.5} medium>
+            {str.builtBy(developer.name)}
+          </T>
+          <T size={12.5} soft>
+            {`${developer.about} · 100% offline`}
+          </T>
         </Panel>
-      )}
-
-      <View style={{ paddingHorizontal: 6 }}>
-        <T size={12.5} soft>
-          {`Hisab ${developer.version}`}
-        </T>
+        {rows.length > 0 && (
+          <Panel style={{ padding: 4 }}>
+            {rows.map((row) => (
+              <Tap
+                key={row.title}
+                label={`${row.title}, ${row.text}`}
+                onPress={() => {
+                  Linking.openURL(row.link).catch(() =>
+                    setStatus({ text: `No app on this phone can open ${row.title}.`, tone: 'err' }),
+                  );
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 7, paddingRight: 12 }}
+              >
+                <Tile>
+                  <Icon name={row.icon} size={20} color={c.ink} />
+                </Tile>
+                <View style={{ flex: 1 }}>
+                  <T medium>{row.title}</T>
+                  <T size={13} soft lines={1}>
+                    {row.text}
+                  </T>
+                </View>
+                <Icon name="next" size={16} color={c.soft} />
+              </Tap>
+            ))}
+          </Panel>
+        )}
       </View>
     </Sheet>
   );

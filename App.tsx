@@ -13,7 +13,8 @@ import { QuickClassifyToast } from './src/components/QuickClassifyToast';
 import type { PromptItem, QuickAction } from './src/context';
 import * as db from './src/db';
 import { monthKey } from './src/format';
-import { type Lang, LangProvider } from './src/i18n';
+import { type Lang, LangProvider, useT } from './src/i18n';
+import { Icon } from './src/icons';
 import { Home } from './src/screens/Home';
 import { MoneyList } from './src/screens/MoneyList';
 import { Blocked, Reading, Welcome } from './src/screens/Start';
@@ -26,7 +27,7 @@ import { Loans } from './src/sheets/Loans';
 import { Months } from './src/sheets/Months';
 import { PinLock } from './src/sheets/PinLock';
 import { type ThemeMode, ThemeProvider, useColors } from './src/theme';
-import { BlurTarget, type Tab, TabBar, TopScrim } from './src/ui';
+import { BlurTarget, Logo, type Tab, TabBar, TopScrim } from './src/ui';
 import { type Open, type UndoToken, useHisab } from './src/useHisab';
 
 SplashScreen.preventAutoHideAsync();
@@ -69,12 +70,15 @@ export default function App() {
 
 function Main() {
   const c = useColors();
+  const str = useT();
   const hisab = useHisab();
   const target = useRef<ComponentRef<typeof View>>(null);
   const [tab, setTab] = useState<Tab>('home');
   const [month, setMonth] = useState<number | null>(() => monthKey(Date.now()));
   const [sheet, setSheet] = useState<Open | null>(null);
   const [locked, setLocked] = useState(() => Boolean(db.getSetting('pin_hash')));
+  const [pinFlow, setPinFlow] = useState<'setup' | 'change' | 'disable' | null>(null);
+  const [appState, setAppState] = useState(AppState.currentState);
   const [undoState, setUndoState] = useState<{ text: string; token: UndoToken } | null>(null);
   const [dismissCount, setDismissCount] = useState(0);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,12 +116,13 @@ function Main() {
       ? hisab.promptQueue.filter((q) => q.type !== 'classify')
       : hisab.promptQueue;
   const activePrompt =
-    phase === 'ready' && !sheet && !(locked && hisab.pinEnabled) && tab === 'home'
+    phase === 'ready' && !sheet && !pinFlow && !(locked && hisab.pinEnabled) && tab === 'home'
       ? (visibleQueue[0] ?? null)
       : null;
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      setAppState(state);
       if (state === 'background' || state === 'inactive') {
         if (bgAt.current === null) bgAt.current = Date.now();
       } else if (state === 'active') {
@@ -193,15 +198,18 @@ function Main() {
   }, [c.base]);
 
   // The back button closes a sheet first, then goes to Home, then leaves the app.
+  // When locked or in a PIN flow, never mutate tabs or sheets underneath.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (locked && hisab.pinEnabled) return false;
+      if (pinFlow !== null) return false;
       if (sheet) setSheet(null);
       else if (phase === 'ready' && tab !== 'home') setTab('home');
       else return false;
       return true;
     });
     return () => sub.remove();
-  }, [sheet, phase, tab]);
+  }, [locked, hisab.pinEnabled, pinFlow, sheet, phase, tab]);
 
   const entry = sheet?.sheet === 'entry' ? entries.find((e) => e.id === sheet.id) : undefined;
   const classifyEntry = sheet?.sheet === 'classify' ? entries.find((e) => e.id === sheet.id) : undefined;
@@ -360,9 +368,50 @@ function Main() {
             onClose={close}
           />
         )}
-        {sheet?.sheet === 'contact' && <Contact hisab={hisab} month={month} onClose={close} />}
+        {sheet?.sheet === 'contact' && (
+          <Contact hisab={hisab} month={month} onRequestPinFlow={setPinFlow} onClose={close} />
+        )}
+        {pinFlow !== null && (
+          <PinLock
+            key={pinFlow}
+            mode={pinFlow}
+            verifyPin={hisab.verifyPin}
+            getLockoutUntil={hisab.getPinLockoutUntil}
+            recordAttempt={hisab.recordPinResult}
+            onSuccess={(pin) => {
+              if (pinFlow === 'disable') hisab.clearPin();
+              else hisab.setPin(pin);
+              setPinFlow(null);
+            }}
+            onCancel={() => setPinFlow(null)}
+          />
+        )}
+        {hisab.pinEnabled && appState !== 'active' && !locked && (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: c.base,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 14,
+              },
+            ]}
+          >
+            <Logo size={54} />
+            <Icon name="lock" size={20} color={c.soft} />
+          </View>
+        )}
         {locked && hisab.pinEnabled && (
-          <PinLock mode="unlock" verifyPin={hisab.verifyPin} onSuccess={() => setLocked(false)} />
+          <PinLock
+            mode="unlock"
+            verifyPin={hisab.verifyPin}
+            getLockoutUntil={hisab.getPinLockoutUntil}
+            recordAttempt={hisab.recordPinResult}
+            biometric={hisab.biometricEnabled}
+            onBiometric={() => hisab.authenticateBiometric(str.fingerprintPrompt, str.usePin)}
+            onSuccess={() => setLocked(false)}
+          />
         )}
       </View>
     </BlurTarget.Provider>

@@ -188,11 +188,11 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
             </Animated.View>
           </Tap>
           <Tap
-            label="Developer and appearance"
+            label="Settings"
             onPress={() => open({ sheet: 'contact' })}
             style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Icon name="user" size={19} color={c.ink} />
+            <Icon name="settings" size={19} color={c.ink} />
           </Tap>
         </View>
       </View>

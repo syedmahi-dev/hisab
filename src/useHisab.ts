@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import SmsReader from '../modules/sms-reader';
 import { createBackupJson, entriesToCsv, parseBackupJson } from './backup';
@@ -131,7 +132,25 @@ export function useHisab() {
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
   });
   const [pinEnabled, setPinEnabled] = useState(() => Boolean(db.getSetting('pin_hash')));
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricPref, setBiometricPref] = useState(() => db.getSetting('biometric_enabled') === '1');
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const hasHw = await LocalAuthentication.hasHardwareAsync();
+        const enrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false;
+        if (active) setBiometricAvailable(enrolled);
+      } catch {
+        if (active) setBiometricAvailable(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
   const [progress, setProgress] = useState({ done: 0, total: 0, oldest: 0 });
   const [data, setData] = useState(loadSnapshot);
   const busy = useRef(false);
@@ -245,15 +264,60 @@ export function useHisab() {
       setMonthlyBudgetState(clean);
     },
     pinEnabled,
+    biometricAvailable,
+    biometricEnabled: pinEnabled && biometricAvailable && biometricPref,
+    setBiometricEnabled: (on: boolean) => {
+      db.setSetting('biometric_enabled', on ? '1' : '0');
+      setBiometricPref(on);
+    },
+    authenticateBiometric: async (promptMessage: string, cancelLabel: string): Promise<boolean> => {
+      try {
+        const res = await LocalAuthentication.authenticateAsync({
+          promptMessage,
+          cancelLabel,
+          disableDeviceFallback: true,
+        });
+        return Boolean(res.success);
+      } catch {
+        return false;
+      }
+    },
     setPin: (pin: string) => {
       db.setSetting('pin_hash', hashPin(pin, makeSalt()));
+      db.deleteSetting('pin_failed_attempts');
+      db.deleteSetting('pin_locked_until');
+      if (biometricAvailable && db.getSetting('biometric_enabled') !== '0') {
+        db.setSetting('biometric_enabled', '1');
+        setBiometricPref(true);
+      }
       setPinEnabled(true);
     },
     clearPin: () => {
       db.deleteSetting('pin_hash');
+      db.deleteSetting('pin_failed_attempts');
+      db.deleteSetting('pin_locked_until');
+      db.deleteSetting('biometric_enabled');
+      setBiometricPref(false);
       setPinEnabled(false);
     },
     verifyPin: (pin: string) => checkPin(pin, db.getSetting('pin_hash')),
+    getPinLockoutUntil: () => Number(db.getSetting('pin_locked_until') ?? '0') || 0,
+    recordPinResult: (ok: boolean): { lockedUntil: number; triesLeft: number } => {
+      if (ok) {
+        db.deleteSetting('pin_failed_attempts');
+        db.deleteSetting('pin_locked_until');
+        return { lockedUntil: 0, triesLeft: 5 };
+      }
+      const attempts = (Number(db.getSetting('pin_failed_attempts') ?? '0') || 0) + 1;
+      if (attempts >= 5) {
+        const lockedUntil = Date.now() + 30000;
+        db.setSetting('pin_locked_until', String(lockedUntil));
+        db.deleteSetting('pin_failed_attempts');
+        return { lockedUntil, triesLeft: 0 };
+      }
+      db.setSetting('pin_failed_attempts', String(attempts));
+      return { lockedUntil: 0, triesLeft: 5 - attempts };
+    },
     refreshing,
     pullRefresh,
     dismissNotifBanner: () => {

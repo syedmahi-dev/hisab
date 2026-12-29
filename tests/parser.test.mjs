@@ -409,6 +409,9 @@ test('BD bank Available Amount, Current Balance, and trailing BDT balance format
   assert.equal(byName['BRAC Bank'].amount, 1950000);
   assert.equal(byName.DBBL.amount, 840025);
   assert.equal(balances.nagad, undefined);
+  assert.equal(entries.find((e) => e.bankName === 'EBL').amount, 120000);
+  assert.equal(entries.find((e) => e.bankName === 'BRAC Bank').amount, 500000);
+  assert.equal(entries.find((e) => e.bankName === 'DBBL').amount, 200000);
   assert.equal(entries.find((e) => e.trxId === '77889900').amount, 30000);
 });
 

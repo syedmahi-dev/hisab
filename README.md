@@ -8,16 +8,31 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of remaining balance across accounts, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.5.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.5.1-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
 [![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=flat-square)](https://reactnative.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square)](https://www.typescriptlang.org)
 
-[Download APK](https://github.com/syedmahi-dev/hisab/releases/latest) · [Features](#features) · [Build from Source](#build-from-source) · [Architecture](#architecture) · [Releases](#releases)
+[Download APK](https://github.com/syedmahi-dev/hisab/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Build from Source](#build-from-source) · [Architecture](#architecture) · [Releases](#releases)
 
 </div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="assets/screenshots/home-dark.png" alt="Home — OLED Dark" width="100%" /><br /><sub><b>Home · OLED Dark</b><br />Remaining balance & quick-classify</sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/home-light.png" alt="Home — Light" width="100%" /><br /><sub><b>Home · Light</b><br />Cashflow chart & budget bar</sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/money-out-dark.png" alt="Money out — Categories" width="100%" /><br /><sub><b>Money out</b><br />Categories & semantic totals</sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/pabo-dibo-dark.png" alt="Pabo and Dibo sheet" width="100%" /><br /><sub><b>Pabo &amp; Dibo</b><br />Frosted sheet &amp; due dates</sub></td>
+  </tr>
+</table>
+
+<sub><i>Captured directly from the Android release build using fictional Bangladeshi demo data — zero real personal data.</i></sub>
 
 ---
 
@@ -54,7 +69,7 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
   - Unified **Remaining balance** card with discoverable eye privacy toggle, right-aligned tabular per-account amounts, and quiet `SMS · <time>` / `Est. · <time>` freshness indicators.
   - Semantic **green** Money In / **red** Money Out across totals, lists, and the interactive tap-to-pin/scrub daily chart with subtle haptic tick.
   - Pitch-Black OLED **Dark** (`#000000`) / Clean **Light** (`#F4F5F7`) / **System** themes, 1-tap sun/moon toggle, hardware-accelerated frosted glass blur (`expo-blur` on Android 12+, clean translucent fallback on older devices).
-  - Includes **Home**, **Money in**, **Money out** (segmented *Categories* / *Stores & people* / *By day* + single filter strip), **Pabo & Dibo** sheet, **live search**, **pull-to-refresh**, **exclude from totals** toggle, **4-digit PIN lock**, **English / বাংলা** toggle, optional **monthly budget bar**, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, manual entry with **Paste SMS**, and **Messages to check**.
+  - Includes **Home**, **Money in**, **Money out** (segmented *Categories* / *Stores & people* / *By day* + single filter strip), **Pabo & Dibo** sheet, **live search**, **pull-to-refresh**, **exclude from totals** toggle, **fingerprint / biometric & 4-digit PIN app lock** (cold-launch lock, privacy curtain, 5-try cooldown, and verified Change/Turn off), **English / বাংলা** toggle, optional **monthly budget bar**, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, clean **Settings** sheet (*About & developer* at bottom), manual entry with **Paste SMS**, and **Messages to check**.
 
 ---
 
@@ -74,6 +89,8 @@ Final merged permissions verified with `aapt dump permissions Hisab.apk`:
 ```text
 uses-permission: name='android.permission.READ_SMS'
 uses-permission: name='android.permission.VIBRATE'
+uses-permission: name='android.permission.USE_FINGERPRINT'
+uses-permission: name='android.permission.USE_BIOMETRIC'
 uses-permission: name='com.hisab.money.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 ```
 
@@ -217,6 +234,7 @@ npm test
 
 | Version | Highlights |
 | :--- | :--- |
+| **[v1.5.1](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.1)** | **Fingerprint / biometric unlock** (`expo-local-authentication`) with PIN fallback, full **PinLock** state machine (cold-launch lock, privacy curtain, verified Change/Turn off, 5-try 30s cooldown, green check success), sliders **Settings** icon & **About & developer** split, `Available Amount:` bank parser fix, and real-device **README screenshots**. |
 | **[v1.5.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.0)** | Unified **Remaining balance** card with eye toggle & `SMS`/`Est.` roll-forward, Bangla/English notification capture, SMS-first dedup, floating **Quick-Classify Toast** & **Pabo/Dibo** tracker, custom transaction type ML, green/red cashflow & tap-to-pin chart, and fluid 60fps tab/sheet transitions. |
 | **[v1.4.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.4.0)** | Offline JSON backup/restore & CSV export, saved rules & custom category manager, salted 4-digit PIN lock, **English / বাংলা** toggle, and optional monthly budget bar. |
 | **[v1.3.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.3.0)** | Live search, self-transfer exclusion toggle, per-bank balance cards, pull-to-refresh, and compact `AddEntry` flow. |

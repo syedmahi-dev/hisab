@@ -173,7 +173,7 @@ const MONEY_NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
 const CUR = String.raw`(?:Tk\.?|BDT|৳|টাকা)`;
 const TK = String.raw`(?:${CUR}\s*${MONEY_NUM}|(?<![*\d.])${MONEY_NUM}\s*(?:BDT|Tk\.?|টাকা)(?!\d))`;
 const ANY_AMOUNT = new RegExp(TK, 'i');
-const AMOUNT_LINE = new RegExp(String.raw`Amount\s*:?\s*` + TK, 'i');
+const AMOUNT_LINE = new RegExp(String.raw`(?:^|[\n,;])\s*Amount\s*:?\s*` + TK, 'i');
 const FEE = new RegExp(String.raw`\b(?:Fee|Charge)\s*:?\s*` + TK, 'i');
 const BALANCE =
   /(?:\b(?:Avl\.?|Available|Current|Curr\.?|Net|Rem(?:aining)?|A\/C)\s*(?:Bal(?:ance)?|Amount|Amt)\b|\bBal(?:ance)?\b|ব্যালেন্স)\s*(?:is\s*)?:?\s*(?:(?:Tk\.?|BDT|৳|টাকা)\s*)?(\d[\d,]*(?:\.\d+)?)(?:\s*(?:BDT|Tk\.?|টাকা))?/i;
