@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/readme-banner.svg" alt="Hisab — 100% offline finance ledger for Bangladesh" width="100%" />
+<img src="assets/splash.png" alt="Hisab logo" width="88" />
 
-<br />
+# Hisab
 
 **Privacy-first, 100% offline Android expense tracker for bKash, Nagad, Rocket, Bangladesh Banks, and Cash.**
 
