@@ -4,7 +4,7 @@ import { barsFor, Chart } from '../chart';
 import { money, monthKey, times } from '../format';
 import { byCategory, byDay, byName, EntryList, firstMonth, totals } from '../lists';
 import type { Direction, Kind } from '../parser';
-import { Chips, Money, MonthBar, Panel, Pill, T, useLayout } from '../ui';
+import { animateLayout, Chips, Money, MonthBar, Panel, Pill, T, useLayout } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth } from './Start';
 
@@ -87,10 +87,16 @@ export function MoneyList({
   const everything = direction === 'in' ? 'Money in' : 'Money out';
 
   const onFilter = (next: Filter) => {
+    animateLayout();
     setFilter(next);
     if (direction === 'out' && (next === 'payment' || next === 'sent') && group === 'category') {
       setGroup('name');
     }
+  };
+
+  const onGroup = (next: GroupMode) => {
+    animateLayout();
+    setGroup(next);
   };
 
   const header = (
@@ -118,7 +124,7 @@ export function MoneyList({
         <Chart bars={bars} show={direction} height={tablet ? 80 : 54} />
       </Panel>
       <Chips options={FILTERS[direction]} value={filter} onChange={onFilter} />
-      <Chips options={GROUPS[direction]} value={group} onChange={setGroup} />
+      <Chips options={GROUPS[direction]} value={group} onChange={onGroup} />
       {items.length === 0 && filter === 'all' && <EmptyMonth month={month} months={months} onGo={setMonth} />}
       {items.length === 0 && filter !== 'all' && (
         <Panel style={{ padding: 16, marginTop: 8 }}>

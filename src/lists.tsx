@@ -6,11 +6,11 @@ import type { Classifier } from './classifier';
 import { type CustomCategory, Icon, iconFor, type IconName, resolveCategory } from './icons';
 import type { Entry } from './parser';
 import { type Shares, useColors, WALLET_NAMES, WALLETS } from './theme';
-import { Money, T, Tap, Tile, useLayout, WalletMark } from './ui';
+import { animateLayout, Money, T, Tap, Tile, useLayout, WalletMark } from './ui';
 
 // Returned money and cash that was already counted as a cash out are not in any total.
 export const counts = (e: Entry) => e.counted && e.returnedAt === null;
-export const noShares = (): Shares => ({ bkash: 0, nagad: 0, rocket: 0, cash: 0 });
+export const noShares = (): Shares => ({ bkash: 0, nagad: 0, rocket: 0, bank: 0, cash: 0 });
 export const firstMonth = (entries: Entry[]) => monthKey(entries.length ? entries[entries.length - 1].time : Date.now());
 
 export function totals(entries: Entry[]) {
@@ -444,7 +444,10 @@ export function EntryList({ header, items, customCategories, classifier, initial
                 open={isOpen}
                 custom={customCategories}
                 classifier={classifier}
-                onPress={() => setOpen(isOpen ? null : item.key)}
+                onPress={() => {
+                  animateLayout();
+                  setOpen(isOpen ? null : item.key);
+                }}
               />
               {isOpen &&
                 item.entries.map((e) => (

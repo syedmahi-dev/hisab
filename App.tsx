@@ -7,7 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import { Animated, BackHandler, Easing, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { monthKey } from './src/format';
 import { noShares, totals } from './src/lists';
@@ -49,6 +49,17 @@ function Main() {
   const [focusCategory, setFocusCategory] = useState<string | null | undefined>(undefined);
   const close = () => setSheet(null);
   const { phase, entries, balances } = hisab;
+
+  const tabFade = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    tabFade.setValue(0);
+    Animated.timing(tabFade, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [tab, tabFade]);
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.base).catch(() => {});
@@ -97,15 +108,26 @@ function Main() {
           {phase === 'welcome' && <Welcome canRead={hisab.canRead} onAllow={hisab.allow} onSkip={hisab.skip} />}
           {phase === 'blocked' && <Blocked onRetry={hisab.allow} onSkip={hisab.skip} />}
           {phase === 'reading' && <Reading {...hisab.progress} />}
-          {phase === 'ready' && tab === 'home' && <Home {...props} />}
-          {phase === 'ready' && tab !== 'home' && (
-            <MoneyList
+          {phase === 'ready' && (
+            <Animated.View
               key={tab}
-              direction={tab}
-              {...props}
-              focusCategory={tab === 'out' ? focusCategory : undefined}
-              onClearFocus={() => setFocusCategory(undefined)}
-            />
+              style={{
+                flex: 1,
+                opacity: tabFade.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }),
+                transform: [{ translateY: tabFade.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
+              }}
+            >
+              {tab === 'home' ? (
+                <Home {...props} />
+              ) : (
+                <MoneyList
+                  direction={tab}
+                  {...props}
+                  focusCategory={tab === 'out' ? focusCategory : undefined}
+                  onClearFocus={() => setFocusCategory(undefined)}
+                />
+              )}
+            </Animated.View>
           )}
         </BlurTargetView>
 

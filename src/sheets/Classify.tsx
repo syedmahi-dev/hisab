@@ -11,7 +11,7 @@ import {
 } from '../icons';
 import type { Entry, Rule } from '../parser';
 import { useColors } from '../theme';
-import { Button, Panel, Sheet, T, Tap } from '../ui';
+import { animateLayout, Button, Panel, Sheet, T, Tap } from '../ui';
 
 type Props = {
   entry: Entry;
@@ -193,6 +193,7 @@ export function Classify({ entry, rule, customCategories, onAddCategory, onRemov
             label="New category"
             selected={adding}
             onPress={() => {
+              animateLayout();
               setAdding(!adding);
               setError('');
             }}
