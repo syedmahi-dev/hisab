@@ -8,7 +8,7 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.4.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.5.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -32,24 +32,29 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
 - **Automatic Wallet Sync (Offline)**
   - Reads **bKash** (`bKash`, `16247`), **Nagad** (`NAGAD`, `16167`), **Rocket** (`Rocket`, `16216`), and **Bangladesh Banks** (**AB Bank**, **IBBL**, **BRAC Bank**, **City Bank**, **EBL**, **DBBL**, **Pubali**, **Sonali**, **MTB**, **UCB**, **Prime Bank**, **SCB**, **HSBC**, **SEBL**, **Bank Asia**, **Dhaka Bank**, **Trust Bank**, **IFIC**, **Jamuna**, **EXIM**, **Mercantile**, **One Bank**, **NRBC**, **Agrani**, **Janata**, **Rupali**) SMS locally via a minimal Kotlin Expo module.
   - Optional **`NotificationListenerService`** captures push notifications from **bKash**, **Nagad**, **Rocket**, and major Bangladesh bank apps (**AB Direct**, **CellFin**, **Astha**, **Citytouch**, **Skybanking**, **NexusPay**, **MTB Smart**, **UNet**, **MyPrime**).
-  - Supports `Tk`, `BDT`, and `৳` amounts, `Avl Bal`, POS purchases, ATM withdrawals, NPSB/BEFTN/RTGS fund transfers, and salary credits while skipping OTPs, offers, failed payments, and bKash `"is being reserved"` holds.
+  - Supports `Tk`, `BDT`, `৳`, and Bangla (`০–৯`, `টাকা`) amounts, `Avl Bal`, `Available Amount`, `Current Balance`, `Curr Bal`, trailing `BDT`, POS purchases, ATM withdrawals, NPSB/BEFTN/RTGS fund transfers, and salary credits while skipping OTPs, promos/offers, group summaries, ongoing alerts, failed payments, and bKash `"is being reserved"` holds.
+  - **SMS-first deduplication** merges nearby push notifications (10-minute window) into their authoritative SMS receipt when `TrxID` arrives, and rolls forward post-SMS notification/manual entries as `Est.` until the next balance-bearing SMS snaps back to exact `SMS`.
 - **Exact Money Math**
   - All values are stored and aggregated in integer **paisa** (1 BDT = 100 paisa) — zero floating-point rounding drift.
   - Tracks manual cash entries funded from a Cash Out under their real spending category (e.g. `Food & dining`) and subtracts them from the `Cash out` bucket (`untracked`) so totals stay exact.
-- **Full Spending Classification & Context**
-  - 14 curated outgoing categories: *Food & dining*, *Groceries*, *Rent & housing*, *Utilities & bills*, *Hosting & tech*, *Mobile & internet*, *Transport*, *Shopping*, *Health*, *Education*, *Entertainment*, *Family & friends*, *Loan & finance*, *Cash out*, and *Shops & services* — plus **custom categories** with icon selection.
+- **Full Spending Classification, Custom Type ML & Context**
+  - 14 curated outgoing categories plus **custom categories** with icon selection and **inline rename**.
+  - **Custom transaction type reclassification** (`From Type → To Type`) lets you correct entries (e.g., *Sent → Payment* or *Sent → Received*) with an on-device Naive Bayes type-transition learner alongside the spending category classifier.
   - Automatically extracts meaningful `Ref:` text from SMS as transaction context.
-  - Tap **Category** on any entry to set a friendly name (for phone numbers/merchants), a context note (e.g. `VPS provider`, `Train ticket`), and a category — optionally **remembered** for all past and future matching transactions.
+  - Tap **Category** on any entry to set a friendly name, context note, transaction type, and category — optionally **remembered** for all past and future matching transactions.
+- **Floating Quick-Classify Toast & Pabo / Dibo Tracker**
+  - Sleek frosted mini-card floats above the tab bar for ambiguous Send Money, Received, payment gateways (`SSLCOMMERZ`, `ShurjoPay`, `AamarPay`), and generic shops without `Ref:` — with 1-tap chips and a 4-second **Undo**.
+  - Built-in **Pabo / Dibo** (lent / borrowed) memory tracks partial repayments, due reminders, and 1-tap **auto-settlement** when a matching transfer returns.
 - **On-Device Learning Classifier**
-  - Zero-dependency pure TypeScript Multinomial Naive Bayes model using word tokens and character 3–4-grams (English, Banglish, and Bangla Unicode).
+  - Zero-dependency pure TypeScript Multinomial Naive Bayes models using word tokens and character 3–4-grams (English, Banglish, and Bangla Unicode).
   - Trains in **< 3 ms** on-device with no background services and virtually zero battery/CPU usage.
-  - Automatically learns from your saved rules, labels, and custom categories.
-- **Adaptive Phone & Tablet UI + Fluid Animations**
-  - Fluid spring press feedback, damped sheet entrances, smooth `LayoutAnimation` expansion/filtering transitions, and gentle tab fade-ins.
-  - Works seamlessly across narrow phones, tall phones, tablets, and both portrait & landscape orientations.
-  - Supports light and dark system themes with hardware-accelerated frosted glass blur (`expo-blur` on Android 12+, clean translucent fallback on older devices).
-  - Color discipline: **pink** is bKash, **orange** is Nagad, **violet** is Rocket, and everything else stays neutral.
-  - Includes **Home** (tap-to-hide total balance, tappable wallet & per-bank cards, **In · Out · Net** summary with optional **monthly budget bar**, monthly cashflow chart, top 3 spending categories), **Money in**, **Money out** (*Categories* / *Stores & people* / *By day*), **live search**, **pull-to-refresh**, **exclude from totals** toggle, **4-digit PIN lock**, **English / বাংলা** toggle, **Pitch-Black OLED Dark / Light / System** theme switch, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, manual entry with **Paste SMS**, and **Messages to check**.
+  - Automatically learns from your saved rules, labels, type reclassifications, and custom categories.
+- **Adaptive Phone & Tablet UI + Fluid 60fps Transitions**
+  - Persistent mounted tabs with pure GPU cross-fade, sliding `TabBar` active pill, instant native-driver press feedback, and hardware-textured frosted `Sheet` open/close animations.
+  - Unified **Remaining balance** card with discoverable eye privacy toggle, right-aligned tabular per-account amounts, and quiet `SMS · <time>` / `Est. · <time>` freshness indicators.
+  - Semantic **green** Money In / **red** Money Out across totals, lists, and the interactive tap-to-pin/scrub daily chart with subtle haptic tick.
+  - Pitch-Black OLED **Dark** (`#000000`) / Clean **Light** (`#F4F5F7`) / **System** themes, 1-tap sun/moon toggle, hardware-accelerated frosted glass blur (`expo-blur` on Android 12+, clean translucent fallback on older devices).
+  - Includes **Home**, **Money in**, **Money out** (segmented *Categories* / *Stores & people* / *By day* + single filter strip), **Pabo & Dibo** sheet, **live search**, **pull-to-refresh**, **exclude from totals** toggle, **4-digit PIN lock**, **English / বাংলা** toggle, optional **monthly budget bar**, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, manual entry with **Paste SMS**, and **Messages to check**.
 
 ---
 
@@ -128,34 +133,44 @@ hisab/
 │           ├── SmsReaderModule.kt           # Read-only SMS query & ContentObserver
 │           └── WalletNotificationListener.kt # Offline NotificationListenerService queue
 ├── src/
-│   ├── parser.ts                 # Pure-TS MFS SMS/notification parser & rule engine
-│   ├── classifier.ts             # Offline word + char n-gram Naive Bayes classifier
-│   ├── db.ts                     # SQLite schema & queries (messages, manual, rules, overrides, categories)
-│   ├── useHisab.ts               # State sync hook (SMS, notifications, classifier retraining)
+│   ├── parser.ts                 # Pure-TS MFS/bank SMS & notification parser, dedup, balance roll-forward
+│   ├── classifier.ts             # Offline category & type-transition Naive Bayes classifiers
+│   ├── context.ts                # Ambiguous case detection, prompt queue, Pabo/Dibo matching
+│   ├── backup.ts                 # Offline JSON backup/restore & RFC-4180 CSV export
+│   ├── lock.ts                   # Salted 4-digit PIN hashing & verification
+│   ├── i18n.ts                   # English & Bangla UI strings
+│   ├── db.ts                     # SQLite schema (messages, manual, rules, overrides, categories, loans)
+│   ├── useHisab.ts               # State sync hook (SMS, notifications, ML retraining, loans)
 │   ├── icons.tsx                 # SVG icons, curated categories, regex + ML resolver
 │   ├── lists.tsx                 # Day, name, and category grouping with cash-out allocation
-│   ├── chart.tsx                 # Interactive daily/monthly stacked bar chart
-│   ├── ui.tsx                    # Responsive layout hook, glassmorphism components, TopScrim, Sheet
-│   ├── theme.ts                  # Light & dark palettes
+│   ├── chart.tsx                 # Interactive green/red daily/monthly stacked bar chart
+│   ├── ui.tsx                    # Responsive layout hook, sliding TabBar, Glass, TopScrim, Sheet
+│   ├── theme.ts                  # Pitch-black OLED dark & clean light palettes
 │   ├── format.ts                 # Asia/Dhaka time & South Asian currency formatting
 │   ├── developer.ts              # Contact details shown in the Contact sheet
+│   ├── components/
+│   │   └── QuickClassifyToast.tsx # Floating frosted 1-tap quick-classify & Undo mini-card
 │   ├── screens/
-│   │   ├── Home.tsx              # Balance, wallet cards, chart, Top spending, daily list
+│   │   ├── Home.tsx              # Unified Remaining balance, Pabo/Dibo chip, cashflow chart, Top spending
 │   │   ├── MoneyList.tsx         # Money in / Money out with Categories, Stores & people, By day
 │   │   └── Start.tsx             # Welcome, Blocked, Reading, NoMessages, EmptyMonth
 │   └── sheets/
 │       ├── AddEntry.tsx          # Manual entry & Paste SMS
-│       ├── Classify.tsx          # Rename, context note, category picker, custom categories, rules
-│       ├── EntryDetails.tsx      # Full receipt view, TrxID copy, raw SMS/notification, edit/delete
+│       ├── Classify.tsx          # Rename, note, transaction type, category picker, custom categories
+│       ├── EntryDetails.tsx      # Full receipt view, TrxID copy, raw SMS/notification, loan tags
+│       ├── Loans.tsx             # Pabo & Dibo tracker with partial repayments & due dates
 │       ├── Months.tsx            # Month switcher with totals
 │       ├── CheckMessages.tsx     # Unrecognized receipts awaiting manual choice
-│       └── Contact.tsx           # Developer contact card
+│       ├── PinLock.tsx           # 4-digit app lock keypad
+│       └── Contact.tsx           # Developer card, theme/language, budget, PIN, backup, rules manager
 ├── scripts/
 │   ├── icons.mjs                 # Procedural PNG icon & splash generator
 │   └── phone.mjs                 # Release APK builder & ADB installer
 └── tests/
-    ├── parser.test.mjs           # SMS, notification, refund, dedup, rule, and Ref tests
-    └── classifier.test.mjs       # Unseen merchant, Banglish, null-safety, and learning tests
+    ├── parser.test.mjs           # SMS, Bangla/bank notification, dedup, roll-forward, type rule tests
+    ├── classifier.test.mjs       # Unseen merchant, Banglish, null-safety, category & type ML tests
+    ├── context.test.mjs          # Quick-classify, phone normalization, loan match & queue tests
+    └── backup.test.mjs           # JSON backup, CSV export, and PIN hashing tests
 ```
 
 ---
@@ -174,7 +189,7 @@ Hisab uses a strict **one-color-one-wallet** rule across charts, glows, tiles, a
 
 - **Logo mark:** Three overlapping rounded pills in Nagad orange (`#FFA24D`), bKash pink (`#FF4F93`), and Rocket violet (`#7C5CFF`) on `#0C0F18` — representing unified local balances.
 - **Typography:** [`Geist`](https://vercel.com/font) (`400`, `500`) with tabular numerals for amounts and [`Anek Bangla`](https://fonts.google.com/specimen/Anek+Bangla) (`500`) for crisp `৳` currency glyphs.
-- **Surfaces:** Hardware-accelerated frosted glass (`expo-blur` `RenderEffect` on Android 12+) layered over wallet-weighted ambient radial lights, with a translucent fallback on older devices.
+- **Surfaces:** Pitch-Black OLED dark (`#000000`) and clean light (`#F4F5F7`) with hardware-accelerated frosted glass (`expo-blur` `RenderEffect` on Android 12+, translucent fallback on older devices) on navigation bars, sheets, and floating toasts.
 
 ---
 
@@ -184,7 +199,7 @@ Hisab uses a strict **one-color-one-wallet** rule across charts, glows, tiles, a
 npm test
 ```
 
-Covers bKash, Nagad, and Rocket SMS parsing, bKash reservation-hold filtering, confirmed recharge SMS without `TrxID`, push notification parsing, refunds/reversals, duplicate detection, `Ref` context extraction, remembered rules vs. per-entry overrides, Banglish/English merchant classification, bare-phone safety, and on-device learning for custom categories.
+52 unit tests cover bKash, Nagad, Rocket, and BD bank SMS parsing, Bangla/English push notifications, balance keywords and post-SMS roll-forward, SMS-first deduplication, bKash reservation-hold filtering, refunds/reversals, `Ref` extraction, custom transaction type rules & ML, Pabo/Dibo loan matching, Banglish/English merchant classification, offline JSON backup/CSV export, and salted PIN hashing.
 
 ---
 

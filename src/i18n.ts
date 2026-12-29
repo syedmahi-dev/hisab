@@ -55,6 +55,18 @@ const EN = {
   wrongPin: 'Wrong PIN. Try again.',
   pinMismatch: 'PINs did not match. Try again.',
   cancel: 'Cancel',
+  pabo: 'Pabo',
+  dibo: 'Dibo',
+  markReturned: 'Mark returned',
+  markPaid: 'Mark paid back',
+  remainingBalance: 'Remaining balance',
+  leftAcrossOne: 'Left in 1 account',
+  leftAcrossMany: (n: number) => `Left across ${n} accounts`,
+  filteringAccount: (name: string) => `Filtering ${name} · Tap again for all`,
+  smsTag: (when: string) => `SMS · ${when}`,
+  estTag: (when: string) => `Est. · ${when}`,
+  showMoreAccounts: (n: number) => `Show ${n} more`,
+  showFewerAccounts: 'Show fewer',
 };
 
 const BN: typeof EN = {
@@ -110,6 +122,18 @@ const BN: typeof EN = {
   wrongPin: 'ভুল পিন। আবার চেষ্টা করুন।',
   pinMismatch: 'পিন মেলেনি। আবার চেষ্টা করুন।',
   cancel: 'বাতিল',
+  pabo: 'পাবো',
+  dibo: 'দিবো',
+  markReturned: 'ফেরত পেয়েছি',
+  markPaid: 'শোধ করেছি',
+  remainingBalance: 'অবশিষ্ট ব্যালেন্স',
+  leftAcrossOne: '১টি অ্যাকাউন্টে আছে',
+  leftAcrossMany: (n: number) => `${n}টি অ্যাকাউন্টে আছে`,
+  filteringAccount: (name: string) => `${name} ফিল্টার চলছে · সরাতে ট্যাপ করুন`,
+  smsTag: (when: string) => `SMS · ${when}`,
+  estTag: (when: string) => `আনুমানিক · ${when}`,
+  showMoreAccounts: (n: number) => `আরও ${n}টি দেখুন`,
+  showFewerAccounts: 'কম দেখুন',
 };
 
 type LangCtx = { lang: Lang; setLang: (lang: Lang) => void };

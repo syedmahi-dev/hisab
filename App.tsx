@@ -6,9 +6,11 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { Animated, AppState, BackHandler, Easing, View } from 'react-native';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, AppState, BackHandler, Easing, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { QuickClassifyToast } from './src/components/QuickClassifyToast';
+import type { PromptItem, QuickAction } from './src/context';
 import * as db from './src/db';
 import { monthKey } from './src/format';
 import { type Lang, LangProvider } from './src/i18n';
@@ -20,11 +22,12 @@ import { CheckMessages } from './src/sheets/CheckMessages';
 import { Classify } from './src/sheets/Classify';
 import { Contact } from './src/sheets/Contact';
 import { EntryDetails } from './src/sheets/EntryDetails';
+import { Loans } from './src/sheets/Loans';
 import { Months } from './src/sheets/Months';
 import { PinLock } from './src/sheets/PinLock';
 import { type ThemeMode, ThemeProvider, useColors } from './src/theme';
 import { BlurTarget, type Tab, TabBar, TopScrim } from './src/ui';
-import { type Open, type ScreenProps, useHisab } from './src/useHisab';
+import { type Open, type UndoToken, useHisab } from './src/useHisab';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -72,7 +75,46 @@ function Main() {
   const [month, setMonth] = useState<number | null>(() => monthKey(Date.now()));
   const [sheet, setSheet] = useState<Open | null>(null);
   const [locked, setLocked] = useState(() => Boolean(db.getSetting('pin_hash')));
+  const [undoState, setUndoState] = useState<{ text: string; token: UndoToken } | null>(null);
+  const [dismissCount, setDismissCount] = useState(0);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bgAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+    };
+  }, []);
+
+  const handleQuickAction = (item: PromptItem, action: QuickAction) => {
+    if (item.type === 'due') return;
+    const token = hisab.applyQuickClassify(item.entry, action);
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndoState({ text: `Saved as ${action.label}`, token });
+    undoTimer.current = setTimeout(() => setUndoState(null), 4000);
+  };
+
+  const handleQuickUndo = () => {
+    if (!undoState) return;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    hisab.undoQuickAction(undoState.token);
+    setUndoState(null);
+  };
+
+  const handleQuickDismiss = (item: PromptItem) => {
+    hisab.dismissPrompt(item.key);
+    if (item.type === 'classify') setDismissCount((n) => n + 1);
+  };
+
+  const { phase, entries } = hisab;
+  const visibleQueue =
+    dismissCount >= 2
+      ? hisab.promptQueue.filter((q) => q.type !== 'classify')
+      : hisab.promptQueue;
+  const activePrompt =
+    phase === 'ready' && !sheet && !(locked && hisab.pinEnabled) && tab === 'home'
+      ? (visibleQueue[0] ?? null)
+      : null;
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -88,19 +130,63 @@ function Main() {
     return () => sub.remove();
   }, [hisab.pinEnabled]);
   const [focusCategory, setFocusCategory] = useState<string | null | undefined>(undefined);
-  const close = () => setSheet(null);
-  const { phase, entries } = hisab;
+  const [mountedTabs, setMountedTabs] = useState<Record<Tab, boolean>>({ home: true, in: false, out: false });
+  const close = useCallback(() => setSheet(null), []);
+  const openSheet = useCallback((next: Open) => setSheet(next), []);
+  const onOpenCategory = useCallback((categoryId?: string) => {
+    setFocusCategory(categoryId ?? null);
+    setTab('out');
+  }, []);
+  const onClearFocus = useCallback(() => setFocusCategory(undefined), []);
 
-  const tabFade = useRef(new Animated.Value(1)).current;
+  const homeOp = useRef(new Animated.Value(1)).current;
+  const inOp = useRef(new Animated.Value(0)).current;
+  const outOp = useRef(new Animated.Value(0)).current;
+  const tabOp = useRef<Record<Tab, Animated.Value>>({ home: homeOp, in: inOp, out: outOp }).current;
+
   useEffect(() => {
-    tabFade.setValue(0);
-    Animated.timing(tabFade, {
-      toValue: 1,
-      duration: 180,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [tab, tabFade]);
+    if (phase !== 'ready') return;
+    let cancelled = false;
+    let frame: number | null = null;
+    const timer = setTimeout(() => {
+      frame = requestAnimationFrame(() => {
+        if (!cancelled) {
+          setMountedTabs((prev) => (prev.in && prev.out ? prev : { home: true, in: true, out: true }));
+        }
+      });
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [phase]);
+
+  useEffect(() => {
+    setMountedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+    const anim = Animated.parallel([
+      Animated.timing(homeOp, {
+        toValue: tab === 'home' ? 1 : 0,
+        duration: 130,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(inOp, {
+        toValue: tab === 'in' ? 1 : 0,
+        duration: 130,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(outOp, {
+        toValue: tab === 'out' ? 1 : 0,
+        duration: 130,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [tab, homeOp, inOp, outOp]);
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.base).catch(() => {});
@@ -117,19 +203,6 @@ function Main() {
     return () => sub.remove();
   }, [sheet, phase, tab]);
 
-  const shares = null;
-  void shares;
-
-  const props: ScreenProps = {
-    hisab,
-    month,
-    setMonth,
-    open: setSheet,
-    onOpenCategory: (categoryId) => {
-      setFocusCategory(categoryId ?? null);
-      setTab('out');
-    },
-  };
   const entry = sheet?.sheet === 'entry' ? entries.find((e) => e.id === sheet.id) : undefined;
   const classifyEntry = sheet?.sheet === 'classify' ? entries.find((e) => e.id === sheet.id) : undefined;
 
@@ -142,29 +215,76 @@ function Main() {
           {phase === 'blocked' && <Blocked onRetry={hisab.allow} onSkip={hisab.skip} />}
           {phase === 'reading' && <Reading {...hisab.progress} />}
           {phase === 'ready' && (
-            <Animated.View
-              key={tab}
-              style={{
-                flex: 1,
-                opacity: tabFade.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }),
-                transform: [{ translateY: tabFade.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
-              }}
-            >
-              {tab === 'home' ? (
-                <Home {...props} />
-              ) : (
-                <MoneyList
-                  direction={tab}
-                  {...props}
-                  focusCategory={tab === 'out' ? focusCategory : undefined}
-                  onClearFocus={() => setFocusCategory(undefined)}
-                />
+            <View style={{ flex: 1 }}>
+              {mountedTabs.home && (
+                <Animated.View
+                  pointerEvents={tab === 'home' ? 'auto' : 'none'}
+                  accessibilityElementsHidden={tab !== 'home'}
+                  importantForAccessibility={tab === 'home' ? 'yes' : 'no-hide-descendants'}
+                  style={[StyleSheet.absoluteFill, { opacity: tabOp.home }]}
+                >
+                  <Home
+                    hisab={hisab}
+                    month={month}
+                    setMonth={setMonth}
+                    open={openSheet}
+                    onOpenCategory={onOpenCategory}
+                  />
+                </Animated.View>
               )}
-            </Animated.View>
+              {mountedTabs.in && (
+                <Animated.View
+                  pointerEvents={tab === 'in' ? 'auto' : 'none'}
+                  accessibilityElementsHidden={tab !== 'in'}
+                  importantForAccessibility={tab === 'in' ? 'yes' : 'no-hide-descendants'}
+                  style={[StyleSheet.absoluteFill, { opacity: tabOp.in }]}
+                >
+                  <MoneyList
+                    direction="in"
+                    hisab={hisab}
+                    month={month}
+                    setMonth={setMonth}
+                    open={openSheet}
+                  />
+                </Animated.View>
+              )}
+              {mountedTabs.out && (
+                <Animated.View
+                  pointerEvents={tab === 'out' ? 'auto' : 'none'}
+                  accessibilityElementsHidden={tab !== 'out'}
+                  importantForAccessibility={tab === 'out' ? 'yes' : 'no-hide-descendants'}
+                  style={[StyleSheet.absoluteFill, { opacity: tabOp.out }]}
+                >
+                  <MoneyList
+                    direction="out"
+                    hisab={hisab}
+                    month={month}
+                    setMonth={setMonth}
+                    open={openSheet}
+                    focusCategory={focusCategory}
+                    onClearFocus={onClearFocus}
+                  />
+                </Animated.View>
+              )}
+            </View>
           )}
         </BlurTargetView>
 
         {phase === 'ready' && <TopScrim />}
+        {phase === 'ready' && (
+          <QuickClassifyToast
+            item={activePrompt}
+            queueCount={visibleQueue.length}
+            undoText={undoState?.text ?? null}
+            onAction={handleQuickAction}
+            onMore={(item) => {
+              if (item.type !== 'due') setSheet({ sheet: 'classify', id: item.entry.id });
+            }}
+            onDismiss={handleQuickDismiss}
+            onOpenLoans={(loanId) => setSheet({ sheet: 'loans', focusId: loanId })}
+            onUndo={handleQuickUndo}
+          />
+        )}
         {phase === 'ready' && <TabBar tab={tab} onTab={setTab} onAdd={() => setSheet({ sheet: 'add' })} />}
 
         {entry && (
@@ -173,6 +293,8 @@ function Main() {
             entry={entry}
             customCategories={hisab.customCategories}
             classifier={hisab.classifier}
+            loanTag={hisab.loanTags[entry.id]}
+            onOpenLoans={() => setSheet({ sheet: 'loans' })}
             onClassify={() => setSheet({ sheet: 'classify', id: entry.id })}
             onToggleExcluded={(excluded) => hisab.setExcluded(entry.id, excluded)}
             onEdit={() => setSheet({ sheet: 'add', edit: entry })}
@@ -190,6 +312,7 @@ function Main() {
             rule={hisab.rules[classifyEntry.rawName.toLowerCase()]}
             customCategories={hisab.customCategories}
             onAddCategory={hisab.addCategory}
+            onRenameCategory={hisab.renameCategory}
             onRemoveCategory={hisab.removeCategory}
             onSave={(opts) => {
               hisab.classify({ entry: classifyEntry, ...opts });
@@ -224,6 +347,19 @@ function Main() {
           />
         )}
         {sheet?.sheet === 'check' && <CheckMessages messages={hisab.toCheck} onChoose={hisab.choose} onClose={close} />}
+        {sheet?.sheet === 'loans' && (
+          <Loans
+            openLoans={hisab.loanSummary.openLoans}
+            settledLoans={hisab.loanSummary.settledLoans}
+            focusId={sheet.focusId}
+            onAdd={hisab.saveLoan}
+            onSettle={(id, addAmount) => hisab.settleLoan(id, addAmount)}
+            onUpdateDue={(loan, dueAt) => hisab.saveLoan({ ...loan, dueAt })}
+            onReopen={hisab.reopenLoan}
+            onDelete={hisab.deleteLoan}
+            onClose={close}
+          />
+        )}
         {sheet?.sheet === 'contact' && <Contact hisab={hisab} month={month} onClose={close} />}
         {locked && hisab.pinEnabled && (
           <PinLock mode="unlock" verifyPin={hisab.verifyPin} onSuccess={() => setLocked(false)} />

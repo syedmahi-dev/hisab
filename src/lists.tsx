@@ -1,12 +1,12 @@
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, FlatList, RefreshControl, View } from 'react-native';
+import { type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, FlatList, Platform, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clock, dayKey, dayTitle, money, monthKey, plain, readable, shortDay, times } from './format';
 import type { Classifier } from './classifier';
 import { type CustomCategory, Icon, iconFor, type IconName, resolveCategory } from './icons';
 import type { Entry } from './parser';
 import { iconTone, type Shares, useColors, WALLET_NAMES, WALLETS } from './theme';
-import { animateLayout, Money, T, Tap, Tile, useLayout, WalletMark } from './ui';
+import { Money, T, Tap, Tile, useLayout, WalletMark } from './ui';
 
 // Returned money and cash that was already counted as a cash out are not in any total.
 export const counts = (e: Entry) => e.counted && e.returnedAt === null;
@@ -243,6 +243,7 @@ function EntryRow({
   showName,
   custom,
   classifier,
+  loanTag,
   onPress,
 }: {
   entry: Entry;
@@ -250,6 +251,7 @@ function EntryRow({
   showName?: boolean;
   custom?: CustomCategory[];
   classifier?: Classifier;
+  loanTag?: string;
   onPress: () => void;
 }) {
   const c = useColors();
@@ -260,17 +262,19 @@ function EntryRow({
     ? `Came back on ${shortDay(entry.returnedAt ?? 0)}`
     : `${context ? `${context} · ` : ''}${WALLET_NAMES[entry.wallet]}, ${when}`;
   const isAllocatedCash = !entry.excluded && !entry.counted && entry.returnedAt === null && entry.wallet === 'cash' && entry.direction === 'out';
-  const right = entry.excluded
-    ? 'Excluded'
-    : isAllocatedCash
-      ? 'From cash out'
-      : !counts(entry)
-        ? 'Not counted'
-        : entry.fee
-          ? `fee ${money(entry.fee)}`
-          : entry.manual
-            ? 'By hand'
-            : '';
+  const right = loanTag
+    ? loanTag
+    : entry.excluded
+      ? 'Excluded'
+      : isAllocatedCash
+        ? 'From cash out'
+        : !counts(entry)
+          ? 'Not counted'
+          : entry.fee
+            ? `fee ${money(entry.fee)}`
+            : entry.manual
+              ? 'By hand'
+              : '';
   return (
     <Tap
       label={`${titleOf(entry)}, ${entry.direction === 'in' ? 'received' : 'paid'} ${money(entry.amount)}, ${small}`}
@@ -305,8 +309,8 @@ function EntryRow({
       <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '46%' }}>
         <Money
           paisa={entry.amount}
-          sign={entry.direction === 'in' ? '+ ' : ''}
-          color={back ? undefined : entry.direction === 'in' ? c.positive : undefined}
+          sign={entry.direction === 'in' ? '+ ' : '- '}
+          color={back || entry.excluded ? undefined : entry.direction === 'in' ? c.positive : c.negative}
           strike={back}
           fit
         />
@@ -337,9 +341,11 @@ function GroupRow({
   const entry = item.entries[0];
   const spin = useRef(new Animated.Value(open ? 1 : 0)).current;
   useEffect(() => {
-    Animated.timing(spin, { toValue: open ? 1 : 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(spin, { toValue: open ? 1 : 0, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [open, spin]);
   const tone = item.icon ? iconTone(item.icon, c.dark) : undefined;
+  const barColor = tone ? tone.fg : entry.direction === 'in' ? c.positive : c.negative;
+  const amountColor = item.icon ? undefined : entry.direction === 'in' ? c.positive : c.negative;
   const meta =
     item.meta ??
     (item.percent === 0 && item.total === 0
@@ -362,14 +368,10 @@ function GroupRow({
         <T medium lines={2}>
           {item.title}
         </T>
-        <View style={{ flexDirection: 'row', gap: 2, height: 5, width: `${Math.max(8, Math.round(item.part * 100))}%` }}>
-          {WALLETS.filter((w) => item.shares[w] > 0).map((w) => (
-            <View key={w} style={{ flex: item.shares[w], borderRadius: 3, backgroundColor: c[w] }} />
-          ))}
-        </View>
+        <View style={{ height: 5, width: `${Math.max(8, Math.round(item.part * 100))}%`, borderRadius: 3, backgroundColor: barColor }} />
       </View>
       <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '44%' }}>
-        <Money paisa={item.total} fit />
+        <Money paisa={item.total} color={amountColor} fit />
         <T size={12.5} soft lines={1}>
           {meta}
         </T>
@@ -412,6 +414,8 @@ type EntryListProps = {
   items: Item[];
   customCategories?: CustomCategory[];
   classifier?: Classifier;
+  loanTags?: Record<string, string>;
+  extraBottomPad?: number;
   initialOpenKey?: string | null;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -423,6 +427,8 @@ export function EntryList({
   items,
   customCategories,
   classifier,
+  loanTags,
+  extraBottomPad = 0,
   initialOpenKey,
   refreshing,
   onRefresh,
@@ -435,13 +441,22 @@ export function EntryList({
   useEffect(() => {
     if (initialOpenKey) setOpen(initialOpenKey);
   }, [initialOpenKey]);
-  const wrap = { width: '100%' as const, maxWidth: tablet ? contentMax : undefined, alignSelf: 'center' as const };
+  const wrap = useMemo(
+    () => ({ width: '100%' as const, maxWidth: tablet ? contentMax : undefined, alignSelf: 'center' as const }),
+    [tablet, contentMax],
+  );
+  const listHeader = useMemo(() => <View style={wrap}>{header}</View>, [wrap, header]);
   return (
     <FlatList
       data={items}
       extraData={open}
       keyExtractor={(item) => item.key}
-      ListHeaderComponent={<View style={wrap}>{header}</View>}
+      ListHeaderComponent={listHeader}
+      initialNumToRender={12}
+      maxToRenderPerBatch={10}
+      windowSize={7}
+      updateCellsBatchingPeriod={40}
+      removeClippedSubviews={Platform.OS === 'android'}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       refreshControl={
@@ -459,7 +474,7 @@ export function EntryList({
         paddingLeft: Math.max(tablet ? 24 : 14, left + 10),
         paddingRight: Math.max(tablet ? 24 : 14, right + 10),
         paddingTop: top + (tablet ? 14 : 6),
-        paddingBottom: bottom + 114,
+        paddingBottom: bottom + 114 + extraBottomPad,
       }}
       renderItem={({ item }) => {
         if (item.type === 'day') {
@@ -485,6 +500,7 @@ export function EntryList({
                   entry={item.entry}
                   custom={customCategories}
                   classifier={classifier}
+                  loanTag={loanTags?.[item.entry.id]}
                   onPress={() => onEntry(item.entry)}
                 />
               </Slice>
@@ -500,10 +516,7 @@ export function EntryList({
                 open={isOpen}
                 custom={customCategories}
                 classifier={classifier}
-                onPress={() => {
-                  animateLayout();
-                  setOpen(isOpen ? null : item.key);
-                }}
+                onPress={() => setOpen(isOpen ? null : item.key)}
               />
               {isOpen &&
                 item.entries.map((e) => (
@@ -513,6 +526,7 @@ export function EntryList({
                     showName={item.showEntryName}
                     custom={customCategories}
                     classifier={classifier}
+                    loanTag={loanTags?.[e.id]}
                     entry={e}
                     onPress={() => onEntry(e)}
                   />

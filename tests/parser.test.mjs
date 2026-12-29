@@ -341,3 +341,141 @@ test('multiple banks keep separate bankBalances and sum into balances.bank', () 
   assert.equal(entries[0].bankName, 'IBBL');
   assert.equal(entries[1].bankName, 'AB Bank');
 });
+
+test('custom rule.kind flips kind and direction, and kindClassifier teaches unseen entries', () => {
+  const msg1 = sms(
+    'bKash',
+    'Send Money Tk 200.00 to ALIF STORE successful. Fee Tk 0.00. Balance Tk 1,000.00. TrxID TYP111111 at 08/12/2026 12:00',
+    NOW,
+  );
+  const msg2 = sms(
+    'bKash',
+    'Send Money Tk 150.00 to RAHIM STORE successful. Fee Tk 0.00. Balance Tk 850.00. TrxID TYP222222 at 08/12/2026 13:00',
+    NOW + 60000,
+  );
+  const msg3 = sms(
+    'bKash',
+    'Send Money Tk 500.00 to 01711112222 successful. Fee Tk 0.00. Balance Tk 350.00. TrxID TYP333333 at 08/12/2026 14:00',
+    NOW + 120000,
+  );
+  const mockLearner = {
+    predictKind: (fromKind, text) =>
+      fromKind === 'sent' && /store/i.test(text) ? { kind: 'payment', confidence: 0.9 } : null,
+  };
+  const { entries } = build([msg1, msg2, msg3], [], {
+    rules: {
+      'alif store': { match: 'alif store', category: 'shops', label: 'Alif Store', kind: 'payment' },
+      '01711112222': { match: '01711112222', category: 'received', label: 'Client Payment', kind: 'received' },
+    },
+    kindClassifier: mockLearner,
+  });
+  const byId = Object.fromEntries(entries.map((e) => [e.trxId, e]));
+  assert.equal(byId.TYP111111.rawKind, 'sent');
+  assert.equal(byId.TYP111111.kind, 'payment');
+  assert.equal(byId.TYP111111.direction, 'out');
+  assert.equal(byId.TYP111111.mlKind, false);
+  assert.equal(byId.TYP222222.rawKind, 'sent');
+  assert.equal(byId.TYP222222.kind, 'payment');
+  assert.equal(byId.TYP222222.mlKind, true);
+  assert.equal(byId.TYP333333.rawKind, 'sent');
+  assert.equal(byId.TYP333333.kind, 'received');
+  assert.equal(byId.TYP333333.direction, 'in');
+});
+
+test('BD bank Available Amount, Current Balance, and trailing BDT balance formats are parsed', () => {
+  const ebl = sms(
+    'EBL',
+    'Your A/C ***123 debited 1,200.00 BDT for POS Purchase at UNIMART. Available Amount: 42,315.50 BDT.',
+    NOW,
+  );
+  const brac = sms(
+    'BRAC BANK',
+    'Your A/C ***456 credited BDT 5,000.00 from Freelance. Current Balance: BDT 19,500.00.',
+    NOW + 60000,
+  );
+  const dbbl = sms(
+    'DBBL',
+    'Your A/C ***789 withdrawn Tk 2,000.00 at ATM at Dhanmondi. Curr Bal 8,400.25 Tk.',
+    NOW + 120000,
+  );
+  const amountLine = sms(
+    'Nagad',
+    'Payment Successful.\nAmount: Tk 300.00\nMerchant: DEMO SHOP\nTxnID: 77889900',
+    NOW + 180000,
+  );
+  const { bankBalances, balances, entries } = build([ebl, brac, dbbl, amountLine], []);
+  const byName = Object.fromEntries(bankBalances.map((b) => [b.name, b]));
+  assert.equal(byName.EBL.amount, 4231550);
+  assert.equal(byName['BRAC Bank'].amount, 1950000);
+  assert.equal(byName.DBBL.amount, 840025);
+  assert.equal(balances.nagad, undefined);
+  assert.equal(entries.find((e) => e.trxId === '77889900').amount, 30000);
+});
+
+test('English and Bangla confirmed push notifications parse while promos stay skipped', () => {
+  const enNotif = sms('bKash', 'Payment Successful\nYou have paid Tk 250.00 to Demo Cafe.', NOW);
+  const bnNotif = sms('bKash', 'পেমেন্ট সফল\nআপনি Alif Store কে ৳২০০.০০ পেমেন্ট করেছেন।', NOW + 60000);
+  const promo = sms('bKash', 'Payment Successful offer! Enjoy up to Tk 500 cashback discount today. Tap to avail.', NOW + 120000);
+  const { entries } = build([enNotif, bnNotif, promo], []);
+  assert.equal(entries.length, 2);
+  assert.equal(entries.find((e) => e.amount === 20000).name, 'Alif Store');
+  assert.equal(entries.find((e) => e.amount === 20000).kind, 'payment');
+  assert.equal(entries.find((e) => e.amount === 25000).name, 'Demo Cafe');
+});
+
+test('SMS-first deduplication replaces nearby notification without TrxID', () => {
+  const notif = sms('bKash', 'Payment Successful\nTk 200.00 to Alif Store.', NOW);
+  const authSms = sms(
+    'bKash',
+    'Payment Tk 200.00 to Alif Store-RM123 successful. Fee Tk 0.00. Balance Tk 625.85. TrxID DEDUP0001 at 08/12/2026 12:00',
+    NOW + 30000,
+  );
+  // Align notification timestamp with SMS parsed timestamp (08/12/2026 12:00 Dhaka = UTC 06:00).
+  const smsTime = Date.UTC(2026, 11, 8, 6, 0);
+  const alignedNotif = { ...notif, time: smsTime - 20000 };
+  const alignedSms = { ...authSms, time: smsTime };
+  const { entries, balances } = build([alignedNotif, alignedSms], []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].trxId, 'DEDUP0001');
+  assert.equal(balances.bkash.amount, 62585);
+  assert.equal(balances.bkash.estimated, false);
+  assert.equal(balances.bkash.deltaCount, 0);
+});
+
+test('balance rolls forward after post-SMS notification or manual entry and snaps back on new SMS', () => {
+  const t0 = Date.UTC(2026, 11, 8, 6, 0);
+  const sms1 = sms(
+    'bKash',
+    'Payment Tk 100.00 to Shop A successful. Fee Tk 0.00. Balance Tk 1,000.00. TrxID BAL000001 at 08/12/2026 12:00',
+    t0,
+  );
+  const notifLater = sms('bKash', 'Payment Successful\nTk 200.00 to Shop B.', t0 + 3600000);
+  const manualLater = {
+    id: 1,
+    direction: 'out',
+    kind: 'sent',
+    name: 'Friend',
+    wallet: 'bkash',
+    amount: 5000,
+    fee: 500,
+    time: t0 + 7200000,
+    note: '',
+    sms: '',
+    counted: 1,
+  };
+  const rolled = build([sms1, notifLater], [manualLater]);
+  assert.equal(rolled.balances.bkash.amount, 74500);
+  assert.equal(rolled.balances.bkash.estimated, true);
+  assert.equal(rolled.balances.bkash.deltaCount, 2);
+
+  // Newer SMS with explicit balance snaps back to exact SMS balance.
+  const sms2 = sms(
+    'bKash',
+    'Payment Tk 200.00 to Shop B successful. Fee Tk 0.00. Balance Tk 740.00. TrxID BAL000002 at 08/12/2026 15:00',
+    t0 + 10800000,
+  );
+  const snapped = build([sms1, notifLater, sms2], [manualLater]);
+  assert.equal(snapped.balances.bkash.amount, 74000);
+  assert.equal(snapped.balances.bkash.estimated, false);
+  assert.equal(snapped.balances.bkash.deltaCount, 0);
+});

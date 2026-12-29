@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 
 const source = stripTypeScriptTypes(readFileSync(new URL('../src/classifier.ts', import.meta.url), 'utf8'));
-const { featuresOf, trainClassifier } = await import(
+const { featuresOf, trainClassifier, trainKindClassifier } = await import(
   'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
 );
 
@@ -49,4 +49,19 @@ test('learns on-device from user-labeled samples and custom categories', () => {
   const pred = clf.predict('Vet Clinic');
   assert.ok(pred, 'expected prediction for Vet Clinic');
   assert.equal(pred.category, 'custom_pets');
+});
+
+test('kind classifier learns Sent -> Payment transition and skips bare phone numbers', () => {
+  const clf = trainKindClassifier([
+    { text: 'Alif Store grocery shop', fromKind: 'sent', toKind: 'payment', weight: 5 },
+    { text: 'Rimon Store shop', fromKind: 'sent', toKind: 'payment', weight: 5 },
+    { text: '01712345678', fromKind: 'sent', toKind: 'sent', weight: 1 },
+    { text: 'Family mom home', fromKind: 'sent', toKind: 'sent', weight: 1 },
+  ]);
+  assert.equal(clf.taughtCount, 2);
+  const pred = clf.predictKind('sent', 'Karim Store');
+  assert.ok(pred, 'expected ML kind prediction for Karim Store');
+  assert.equal(pred.kind, 'payment');
+  assert.equal(clf.predictKind('sent', '01799999999'), null);
+  assert.equal(clf.predictKind('sent', 'Random unknown xyz'), null);
 });

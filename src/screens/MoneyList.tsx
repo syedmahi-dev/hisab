@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
 import { money, monthKey, times } from '../format';
 import { useT } from '../i18n';
@@ -7,7 +7,7 @@ import { Icon } from '../icons';
 import { byCategory, byDay, byName, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Direction, Kind } from '../parser';
 import { useColors } from '../theme';
-import { animateLayout, Chips, Money, MonthBar, Panel, Pill, T, Tap, useLayout } from '../ui';
+import { animateLayout, Money, MonthBar, Panel, Pill, T, Tap, useLayout } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth } from './Start';
 
@@ -41,7 +41,7 @@ const GROUPS: Record<Direction, readonly (readonly [GroupMode, string])[]> = {
   ],
 };
 
-export function MoneyList({
+export const MoneyList = memo(function MoneyList({
   direction,
   hisab,
   month,
@@ -102,9 +102,6 @@ export function MoneyList({
   const onFilter = (next: Filter) => {
     animateLayout();
     setFilter(next);
-    if (direction === 'out' && (next === 'payment' || next === 'sent') && group === 'category') {
-      setGroup('name');
-    }
   };
 
   const onGroup = (next: GroupMode) => {
@@ -186,7 +183,12 @@ export function MoneyList({
         <T size={14} soft>
           {filter === 'all' ? everything : (FILTERS[direction].find(([id]) => id === filter)?.[1] ?? everything)}
         </T>
-        <Money paisa={t[direction]} size={48} color={direction === 'in' && t[direction] > 0 ? c.positive : undefined} />
+        <Money
+          paisa={t[direction]}
+          size={48}
+          sign={t[direction] > 0 ? (direction === 'in' ? '+ ' : '- ') : ''}
+          color={t[direction] > 0 ? (direction === 'in' ? c.positive : c.negative) : undefined}
+        />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           <Pill>{times(t.count)}</Pill>
           {t.fees > 0 && <Pill>{`${money(t.fees)} fees`}</Pill>}
@@ -195,8 +197,71 @@ export function MoneyList({
       <Panel style={{ padding: 14 }}>
         <Chart bars={bars} show={direction} height={tablet ? 80 : 54} />
       </Panel>
-      <Chips options={FILTERS[direction]} value={filter} onChange={onFilter} />
-      <Chips options={GROUPS[direction]} value={group} onChange={onGroup} />
+      {/* Clean segmented group control */}
+      <View
+        style={{
+          flexDirection: 'row',
+          padding: 4,
+          borderRadius: 16,
+          backgroundColor: c.fill,
+          gap: 4,
+        }}
+      >
+        {GROUPS[direction].map(([id, name]) => {
+          const on = id === group;
+          return (
+            <Tap
+              key={id}
+              label={name}
+              selected={on}
+              onPress={() => onGroup(id)}
+              style={{
+                flex: 1,
+                minHeight: 38,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 8,
+                borderRadius: 12,
+                borderWidth: on ? 1 : 0,
+                borderColor: c.edge,
+                backgroundColor: on ? c.panel : 'transparent',
+              }}
+            >
+              <T size={13} medium={on} color={on ? c.ink : c.soft} lines={1}>
+                {name}
+              </T>
+            </Tap>
+          );
+        })}
+      </View>
+      {/* Single horizontal scrollable filter strip */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
+        {FILTERS[direction].map(([id, name]) => {
+          const on = id === filter;
+          const activeColor = direction === 'in' ? c.positive : c.negative;
+          return (
+            <Tap
+              key={id}
+              label={name}
+              selected={on}
+              onPress={() => onFilter(id)}
+              style={{
+                minHeight: 34,
+                justifyContent: 'center',
+                paddingHorizontal: 14,
+                borderRadius: 99,
+                borderWidth: 1,
+                borderColor: on ? (id === 'all' ? c.button : activeColor) : c.edge,
+                backgroundColor: on ? (id === 'all' ? c.button : direction === 'in' ? c.positiveSoft : c.negativeSoft) : c.panel,
+              }}
+            >
+              <T size={13} medium={on} color={on ? (id === 'all' ? c.onButton : activeColor) : c.soft}>
+                {name}
+              </T>
+            </Tap>
+          );
+        })}
+      </ScrollView>
       {items.length === 0 && query.trim() !== '' && (
         <Panel style={{ padding: 16, marginTop: 8 }}>
           <T soft>{str.noMatch(query.trim())}</T>
@@ -223,4 +288,4 @@ export function MoneyList({
       onEntry={(e) => open({ sheet: 'entry', id: e.id })}
     />
   );
-}
+});

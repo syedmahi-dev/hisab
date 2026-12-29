@@ -46,6 +46,8 @@ const PATHS = {
   search: 'M10.5 4.5A6 6 0 1 0 10.5 16.5A6 6 0 1 0 10.5 4.5ZM15 15L20 20',
   lock: 'M7 11V8A5 5 0 0 1 17 8V11M6 11H18A2 2 0 0 1 20 13V19A2 2 0 0 1 18 21H6A2 2 0 0 1 4 19V13A2 2 0 0 1 6 11Z',
   download: 'M12 4V15M7.5 10.5L12 15L16.5 10.5M5 19.5H19',
+  eye: 'M2.5 12C4.6 7.8 8 5.8 12 5.8C16 5.8 19.4 7.8 21.5 12C19.4 16.2 16 18.2 12 18.2C8 18.2 4.6 16.2 2.5 12ZM9.2 12A2.8 2.8 0 1 0 14.8 12A2.8 2.8 0 1 0 9.2 12Z',
+  eyeOff: 'M2.5 12C4.6 7.8 8 5.8 12 5.8C16 5.8 19.4 7.8 21.5 12C19.4 16.2 16 18.2 12 18.2C8 18.2 4.6 16.2 2.5 12ZM9.8 10.2A2.8 2.8 0 0 0 13.8 14.2M4 4L20 20',
 };
 export type IconName = keyof typeof PATHS;
 
@@ -78,6 +80,10 @@ export type CategoryId =
   | 'shops'
   | 'received'
   | 'cashin'
+  | 'income'
+  | 'repayment'
+  | 'borrowed'
+  | 'family_in'
   | 'other';
 
 export type CategoryInfo = { id: string; name: string; icon: IconName };
@@ -124,6 +130,10 @@ export const OUT_CATEGORIES: CategoryInfo[] = [
 
 export const IN_CATEGORIES: CategoryInfo[] = [
   { id: 'received', name: 'Received from people', icon: 'in' },
+  { id: 'income', name: 'Salary & freelance', icon: 'in' },
+  { id: 'repayment', name: 'Pabo / Reimbursement', icon: 'cameback' },
+  { id: 'borrowed', name: 'Borrowed (Dibo)', icon: 'loan' },
+  { id: 'family_in', name: 'Family support', icon: 'user' },
   { id: 'cashin', name: 'Cash in', icon: 'note' },
   { id: 'other', name: 'Cashback & other', icon: 'in' },
 ];

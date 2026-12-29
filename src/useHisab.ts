@@ -2,11 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import SmsReader from '../modules/sms-reader';
 import { createBackupJson, entriesToCsv, parseBackupJson } from './backup';
-import { type ClassifierSample, trainClassifier } from './classifier';
+import { type ClassifierSample, type KindSample, trainClassifier, trainKindClassifier } from './classifier';
+import {
+  buildLoanTags,
+  getPromptQueue,
+  type Loan,
+  type LoanKind,
+  personKeyOf,
+  type QuickAction,
+  summarizeLoans,
+} from './context';
 import * as db from './db';
 import { type CustomCategory, type IconName, resolveCategory } from './icons';
 import { hashPin, makeSalt, verifyPin as checkPin } from './lock';
-import { build, type Entry, type EntryOverride, type Manual, type Rule, SENDER_NAMES } from './parser';
+import { build, type Entry, type EntryOverride, type Kind, type Manual, type Rule, SENDER_NAMES } from './parser';
 
 const DAY = 86400000;
 const READ_SMS = PermissionsAndroid.PERMISSIONS.READ_SMS;
@@ -16,7 +25,15 @@ export type Open =
   | { sheet: 'entry'; id: string }
   | { sheet: 'classify'; id: string }
   | { sheet: 'add'; edit?: Entry }
+  | { sheet: 'loans'; focusId?: number }
   | { sheet: 'months' | 'check' | 'contact' };
+export type UndoToken = {
+  entryId: string;
+  promptKey: string;
+  prevOverride: EntryOverride | null;
+  createdLoanId: number | null;
+  prevSettledLoan: Loan | null;
+};
 export type Hisab = ReturnType<typeof useHisab>;
 export type ScreenProps = {
   hisab: Hisab;
@@ -34,7 +51,37 @@ function loadSnapshot() {
   const entryOverrides: Record<string, EntryOverride> = {};
   for (const o of overridesList) entryOverrides[o.entryId] = o;
   const customCategories = db.getCustomCategories();
-  const built = build(db.getMessages(), db.getManual(), { rules, entryOverrides });
+  const messages = db.getMessages();
+  const manual = db.getManual();
+  const firstPass = build(messages, manual, { rules, entryOverrides });
+
+  const kindSamples: KindSample[] = [];
+  for (const e of firstPass.entries) {
+    const text = [e.name, e.rawName, e.note].filter(Boolean).join(' ');
+    if (!text) continue;
+    const ov = entryOverrides[e.id];
+    const rule = rules[e.rawName.toLowerCase()];
+    if (e.kind !== e.rawKind && (ov?.kind || rule?.kind)) {
+      kindSamples.push({ text, fromKind: e.rawKind, toKind: e.kind, weight: 4 });
+    } else {
+      kindSamples.push({ text, fromKind: e.rawKind, toKind: e.rawKind, weight: 1 });
+    }
+  }
+  for (const r of rulesList) {
+    if (!r.kind) continue;
+    const text = [r.match, r.label, r.note].filter(Boolean).join(' ');
+    if (!text) continue;
+    const matchEntry = firstPass.entries.find((e) => e.rawName.toLowerCase() === r.match);
+    if (matchEntry && matchEntry.rawKind !== r.kind) {
+      kindSamples.push({ text, fromKind: matchEntry.rawKind, toKind: r.kind, weight: 5 });
+    }
+  }
+  const kindClassifier = trainKindClassifier(kindSamples);
+  const built =
+    kindClassifier.taughtCount > 0
+      ? build(messages, manual, { rules, entryOverrides, kindClassifier })
+      : firstPass;
+
   const userSamples: ClassifierSample[] = [];
   for (const r of rulesList) {
     if (!r.category) continue;
@@ -47,7 +94,30 @@ function loadSnapshot() {
     if (text) userSamples.push({ text, category: e.category, weight: 2 });
   }
   const classifier = trainClassifier(userSamples);
-  return { ...built, rules, entryOverrides, customCategories, classifier };
+  const loans = db.getLoans();
+  const dismissed = new Set(db.getPromptDismissals());
+  const loanSummary = summarizeLoans(loans, Date.now());
+  const loanTags = buildLoanTags(loans);
+  const promptQueue = getPromptQueue(built.entries, {
+    now: Date.now(),
+    rules,
+    entryOverrides,
+    loans,
+    dismissed,
+    predictCategory: (text) => classifier.predict(text),
+  });
+  return {
+    ...built,
+    rules,
+    entryOverrides,
+    customCategories,
+    classifier,
+    kindClassifier,
+    loans,
+    loanSummary,
+    loanTags,
+    promptQueue,
+  };
 }
 
 export function useHisab() {
@@ -201,7 +271,119 @@ export function useHisab() {
         entryOverrides: db.getEntryOverrides(),
         customCategories: db.getCustomCategories(),
         settings: db.getAllSettings(),
+        loans: db.getLoans(),
+        promptDismissals: db.getPromptDismissals(),
       }),
+    applyQuickClassify: (entry: Entry, action: QuickAction): UndoToken => {
+      const prevOverride = db.getEntryOverrides().find((o) => o.entryId === entry.id) ?? null;
+      const nextCategory = action.category !== undefined ? action.category : (prevOverride?.category ?? null);
+      const nextNote = action.note || prevOverride?.note || null;
+      const nextExcluded = action.excluded ? 1 : (prevOverride?.excluded ?? null);
+      const nextKind = action.kind !== undefined ? action.kind : (prevOverride?.kind ?? null);
+
+      db.saveEntryOverride(
+        entry.id,
+        nextCategory,
+        prevOverride?.label ?? null,
+        nextNote,
+        nextExcluded,
+        nextKind,
+      );
+
+      let createdLoanId: number | null = null;
+      if (action.loanKind) {
+        createdLoanId = db.saveLoan({
+          entryId: entry.id,
+          personKey: personKeyOf(entry),
+          personName: entry.name,
+          kind: action.loanKind,
+          amount: entry.amount,
+          settledAmount: 0,
+          dueAt: null,
+          note: action.note,
+          settled: 0,
+          createdAt: entry.time,
+          settledAt: null,
+          settledByEntryId: null,
+        });
+      }
+
+      let prevSettledLoan: Loan | null = null;
+      if (action.settleLoanId) {
+        prevSettledLoan = db.getLoans().find((l) => l.id === action.settleLoanId) ?? null;
+        if (prevSettledLoan) {
+          db.settleLoan(prevSettledLoan.id, entry.amount, entry.id);
+        }
+      }
+
+      db.dismissPrompt(entry.id);
+      refresh();
+      return { entryId: entry.id, promptKey: entry.id, prevOverride, createdLoanId, prevSettledLoan };
+    },
+    undoQuickAction: (token: UndoToken) => {
+      if (token.prevOverride) {
+        db.saveEntryOverride(
+          token.entryId,
+          token.prevOverride.category,
+          token.prevOverride.label,
+          token.prevOverride.note ?? null,
+          token.prevOverride.excluded ?? null,
+          token.prevOverride.kind ?? null,
+        );
+      } else {
+        db.saveEntryOverride(token.entryId, null, null, null, null, null);
+      }
+      if (token.createdLoanId !== null) db.deleteLoan(token.createdLoanId);
+      if (token.prevSettledLoan) db.saveLoan(token.prevSettledLoan);
+      db.undismissPrompt(token.promptKey);
+      refresh();
+    },
+    dismissPrompt: (key: string) => {
+      db.dismissPrompt(key);
+      refresh();
+    },
+    saveLoan: (input: {
+      id?: number;
+      entryId?: string | null;
+      personKey?: string;
+      personName: string;
+      kind: LoanKind;
+      amount: number;
+      settledAmount?: number;
+      dueAt?: number | null;
+      note?: string;
+      createdAt?: number;
+    }) => {
+      const cleanName = input.personName.trim() || 'Unknown';
+      db.saveLoan({
+        id: input.id,
+        entryId: input.entryId ?? null,
+        personKey: input.personKey ?? `name:${cleanName.toLowerCase()}`,
+        personName: cleanName,
+        kind: input.kind,
+        amount: input.amount,
+        settledAmount: input.settledAmount ?? 0,
+        dueAt: input.dueAt ?? null,
+        note: (input.note ?? '').trim(),
+        settled: (input.settledAmount ?? 0) >= input.amount ? 1 : 0,
+        createdAt: input.createdAt ?? Date.now(),
+        settledAt: null,
+        settledByEntryId: null,
+      });
+      refresh();
+    },
+    settleLoan: (id: number, addAmount: number, settledByEntryId: string | null = null) => {
+      db.settleLoan(id, addAmount, settledByEntryId);
+      refresh();
+    },
+    reopenLoan: (id: number) => {
+      db.reopenLoan(id);
+      refresh();
+    },
+    deleteLoan: (id: number) => {
+      db.deleteLoan(id);
+      refresh();
+    },
     exportCsv: (list: Entry[]) =>
       entriesToCsv(list, (e) => resolveCategory(e, data.customCategories, data.classifier).name),
     restoreBackupFromJson: (raw: string): { ok: boolean; message: string } => {
@@ -226,7 +408,7 @@ export function useHisab() {
       const id = db.saveManual(entry);
       if (category !== undefined) {
         const prev = db.getEntryOverrides().find((o) => o.entryId === `h${id}`);
-        db.saveEntryOverride(`h${id}`, category, prev?.label ?? null, prev?.note ?? null, prev?.excluded ?? null);
+        db.saveEntryOverride(`h${id}`, category, prev?.label ?? null, prev?.note ?? null, prev?.excluded ?? null, prev?.kind ?? null);
       }
       refresh();
     },
@@ -238,6 +420,7 @@ export function useHisab() {
         prev?.label ?? null,
         prev?.note ?? null,
         excluded ? 1 : null,
+        prev?.kind ?? null,
       );
       refresh();
     },
@@ -246,23 +429,26 @@ export function useHisab() {
       category,
       label,
       note,
+      kind,
       remember,
     }: {
       entry: Entry;
       category: string | null;
       label: string | null;
       note: string | null;
+      kind?: Kind | null;
       remember: boolean;
     }) => {
       const cleanLabel = label?.trim() ? label.trim() : null;
       const cleanCategory = category || null;
       const cleanNote = note?.trim() ? note.trim() : null;
+      const cleanKind = kind ?? null;
       const prevExcluded = db.getEntryOverrides().find((o) => o.entryId === entry.id)?.excluded ?? null;
       if (remember && entry.rawName.trim()) {
-        db.saveRule(entry.rawName, cleanCategory, cleanLabel, cleanNote);
-        db.saveEntryOverride(entry.id, null, null, null, prevExcluded);
+        db.saveRule(entry.rawName, cleanCategory, cleanLabel, cleanNote, cleanKind);
+        db.saveEntryOverride(entry.id, null, null, null, prevExcluded, null);
       } else {
-        db.saveEntryOverride(entry.id, cleanCategory, cleanLabel, cleanNote, prevExcluded);
+        db.saveEntryOverride(entry.id, cleanCategory, cleanLabel, cleanNote, prevExcluded, cleanKind);
       }
       refresh();
     },
@@ -271,6 +457,12 @@ export function useHisab() {
       db.saveCustomCategory(cat);
       refresh();
       return cat;
+    },
+    renameCategory: (id: string, name: string, icon: IconName) => {
+      const clean = name.trim();
+      if (!clean) return;
+      db.saveCustomCategory({ id, name: clean, icon });
+      refresh();
     },
     removeCategory: (id: string) => {
       db.deleteCustomCategory(id);

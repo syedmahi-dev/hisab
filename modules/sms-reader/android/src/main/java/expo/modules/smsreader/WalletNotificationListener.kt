@@ -13,17 +13,35 @@ class WalletNotificationListener : NotificationListenerService() {
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     val pkg = sbn?.packageName ?: return
     val sender = PACKAGES[pkg] ?: return
-    val extras = sbn.notification?.extras ?: return
+    val notification = sbn.notification ?: return
+    if ((notification.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT)) != 0) return
+    val extras = notification.extras ?: return
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-    val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-      ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
-    val body = when {
-      text.isEmpty() -> title
-      title.isEmpty() || text.startsWith(title) -> text
-      else -> "$title\n$text"
+    val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+    val plainText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+    val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+      ?.mapNotNull { it?.toString()?.trim()?.takeIf { line -> line.isNotEmpty() } }
+      .orEmpty()
+
+    val parts = LinkedHashSet<String>()
+    val firstDetail = bigText.ifEmpty { plainText.ifEmpty { textLines.firstOrNull().orEmpty() } }
+    if (title.isNotEmpty() && (firstDetail.isEmpty() || !firstDetail.startsWith(title, ignoreCase = true))) {
+      parts.add(title)
     }
+    if (bigText.isNotEmpty()) {
+      parts.add(bigText)
+    } else if (plainText.isNotEmpty()) {
+      parts.add(plainText)
+    }
+    for (line in textLines) {
+      if (parts.none { it.contains(line, ignoreCase = true) }) {
+        parts.add(line)
+      }
+    }
+    val body = parts.joinToString("\n").trim()
     if (body.isEmpty()) return
 
+    val postTime = sbn.postTime
     synchronized(lock) {
       val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
       val arr = try {
@@ -31,10 +49,21 @@ class WalletNotificationListener : NotificationListenerService() {
       } catch (_: Exception) {
         JSONArray()
       }
+      if (arr.length() > 0) {
+        val last = arr.optJSONObject(arr.length() - 1)
+        if (
+          last != null &&
+          last.optString("sender") == sender &&
+          last.optString("body") == body &&
+          kotlin.math.abs(postTime - last.optLong("time")) <= 3000L
+        ) {
+          return
+        }
+      }
       arr.put(
         JSONObject()
           .put("sender", sender)
-          .put("time", sbn.postTime)
+          .put("time", postTime)
           .put("body", body)
       )
       val trimmed = if (arr.length() > MAX_ITEMS) {

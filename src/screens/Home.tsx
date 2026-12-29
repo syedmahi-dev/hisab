@@ -1,20 +1,34 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
-import { clock, dayTitle, money, monthKey } from '../format';
+import { clock, dayTitle, money, monthKey, shortDay } from '../format';
 import { useT } from '../i18n';
 import { Icon } from '../icons';
 import { byCategory, byDay, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Wallet } from '../parser';
 import { iconTone, useColors, useThemeMode, WALLET_NAMES, WALLETS } from '../theme';
-import { animateLayout, Banner, Logo, Money, MonthBar, Panel, T, Tap, Tile, useLayout, WalletMark } from '../ui';
+import { animateLayout, Banner, Logo, Money, MonthBar, Panel, T, Tap, Tile, useLayout, WalletBadge } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth, NoMessages } from './Start';
 
-type WalletCard = { id: string; wallet: Wallet; bankKey?: string; label: string; amount: number; time: number };
+type WalletCard = {
+  id: string;
+  wallet: Wallet;
+  bankKey?: string;
+  label: string;
+  amount: number;
+  time: number;
+  estimated: boolean;
+  deltaCount: number;
+};
 type FilterSelection = { id: string; wallet: Wallet; bankKey?: string } | null;
 
-export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenProps) {
+function freshnessWhen(time: number): string {
+  const title = dayTitle(time);
+  return title === 'Today' ? clock(time) : title === 'Yesterday' ? 'Yesterday' : shortDay(time);
+}
+
+export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenProps) {
   const c = useColors();
   const str = useT();
   const { setMode } = useThemeMode();
@@ -32,9 +46,13 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
     pullRefresh,
     customCategories,
     classifier,
+    loanSummary,
+    loanTags,
+    promptQueue,
   } = hisab;
   const [hidden, setHidden] = useState(false);
   const [walletFilter, setWalletFilter] = useState<FilterSelection>(null);
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const themeSpin = useRef(new Animated.Value(0)).current;
@@ -78,14 +96,29 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
         label: b.name,
         amount: b.amount,
         time: b.time,
+        estimated: b.estimated,
+        deltaCount: b.deltaCount,
       }));
     }
     const balance = balances[wallet];
-    return balance ? [{ id: wallet, wallet, label: WALLET_NAMES[wallet], amount: balance.amount, time: balance.time }] : [];
+    return balance
+      ? [
+          {
+            id: wallet,
+            wallet,
+            label: WALLET_NAMES[wallet],
+            amount: balance.amount,
+            time: balance.time,
+            estimated: balance.estimated,
+            deltaCount: balance.deltaCount,
+          },
+        ]
+      : [];
   });
   const total = walletCards.reduce((all, w) => all + w.amount, 0);
-  const latest = Math.max(0, ...walletCards.map((w) => w.time));
-  const day = dayTitle(latest);
+  const visibleAccounts = showAllAccounts || walletCards.length <= 3 ? walletCards : walletCards.slice(0, 3);
+  const activeCard = walletFilter ? walletCards.find((w) => w.id === walletFilter.id) : undefined;
+  const activeLabel = activeCard?.label ?? (walletFilter ? WALLET_NAMES[walletFilter.wallet] : '');
   const nothing = entries.length === 0 && walletCards.length === 0 && toCheck.length === 0;
 
   const toggleTheme = () => {
@@ -114,8 +147,8 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
   };
 
   const header = (
-    <View style={{ gap: 10 }}>
-      {/* Top bar: brand on left, search + 1-tap theme toggle + developer icon on right */}
+    <View style={{ gap: 14 }}>
+      {/* Top bar: brand on left, quiet ghost icon actions on right */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 4 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Logo size={26} />
@@ -123,39 +156,43 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
             Hisab
           </T>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Tap label={searching ? 'Close search' : 'Search entries'} onPress={toggleSearch}>
-            <Panel
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Tap
+            label={searching ? 'Close search' : 'Search entries'}
+            onPress={toggleSearch}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: searching ? c.fill : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Icon name={searching ? 'close' : 'search'} size={18} color={c.ink} />
+          </Tap>
+          <Tap
+            label={c.dark ? 'Switch to light mode' : 'Switch to dark mode'}
+            onPress={toggleTheme}
+            style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Animated.View
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 21,
-                borderColor: searching ? c.ink : c.edge,
-                alignItems: 'center',
-                justifyContent: 'center',
+                transform: [
+                  { rotate: themeSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) },
+                  { scale: themeSpin.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.82, 1] }) },
+                ],
               }}
             >
-              <Icon name={searching ? 'close' : 'search'} size={18} color={c.ink} />
-            </Panel>
+              <Icon name={c.dark ? 'sun' : 'moon'} size={19} color={c.ink} />
+            </Animated.View>
           </Tap>
-          <Tap label={c.dark ? 'Switch to light mode' : 'Switch to dark mode'} onPress={toggleTheme}>
-            <Panel style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }}>
-              <Animated.View
-                style={{
-                  transform: [
-                    { rotate: themeSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) },
-                    { scale: themeSpin.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.82, 1] }) },
-                  ],
-                }}
-              >
-                <Icon name={c.dark ? 'sun' : 'moon'} size={19} color={c.ink} />
-              </Animated.View>
-            </Panel>
-          </Tap>
-          <Tap label="Developer and appearance" onPress={() => open({ sheet: 'contact' })}>
-            <Panel style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="user" size={19} color={c.ink} />
-            </Panel>
+          <Tap
+            label="Developer and appearance"
+            onPress={() => open({ sheet: 'contact' })}
+            style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon name="user" size={19} color={c.ink} />
           </Tap>
         </View>
       </View>
@@ -198,70 +235,157 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
         </Panel>
       )}
 
-      {/* HEAT POINT 1: Hero balance (tap to hide/show) + quiet timestamp */}
-      <Tap
-        label={hidden ? 'Show total balance' : 'Hide total balance'}
-        onPress={toggleHidden}
-        style={{ gap: 2, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 4 }}
-      >
-        <T size={13.5} soft>
-          {str.totalMoney}
-        </T>
-        <Animated.View style={{ opacity: maskFade }}>
-          {hidden ? (
-            <T size={46} medium>
-              ৳ •••••
-            </T>
-          ) : (
-            <Money paisa={total} size={46} />
-          )}
-        </Animated.View>
-        <T size={12.5} soft>
-          {latest ? str.updatedAt(day === 'Today' ? clock(latest) : day) : str.noBalance}
-        </T>
-      </Tap>
-
-      {/* HEAT POINT 2: Tappable wallet & per-bank balance strip */}
-      {walletCards.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: !tablet && walletCards.length >= 4 ? 'wrap' : 'nowrap', gap: 8 }}>
-          {walletCards.map((w) => {
-            const active = walletFilter?.id === w.id;
-            return (
-              <Tap
-                key={w.id}
-                label={`${w.label} balance. ${active ? 'Clear filter' : 'Filter by wallet'}`}
-                selected={active}
-                onPress={() => toggleWallet(w)}
-                style={{
-                  flex: !tablet && walletCards.length >= 4 ? undefined : 1,
-                  flexBasis: !tablet && walletCards.length >= 4 ? '46%' : undefined,
-                  flexGrow: 1,
-                  minWidth: 0,
-                  gap: 3,
-                  padding: 12,
-                  borderRadius: 20,
-                  borderWidth: 1,
-                  borderColor: active ? c.ink : c.edge,
-                  backgroundColor: c.panel,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <WalletMark wallet={w.wallet} />
-                  <T size={12.5} soft={!active} medium={active} lines={1}>
-                    {w.label}
-                  </T>
-                </View>
-                {hidden ? (
-                  <T size={tablet ? 18 : 16} medium>
-                    ৳•••
-                  </T>
-                ) : (
-                  <Money paisa={w.amount} size={tablet ? 18 : 16} fit />
-                )}
-              </Tap>
-            );
-          })}
+      {/* HEAT POINT 1: Unified Remaining Balance Liquidity Card */}
+      <Panel style={{ padding: 16, borderRadius: 24 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <T size={13} soft>
+            {str.remainingBalance}
+          </T>
+          <Tap
+            label={hidden ? 'Show total balance' : 'Hide total balance'}
+            onPress={toggleHidden}
+            style={{ width: 34, height: 34, borderRadius: 17, marginRight: -6, marginVertical: -6, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon name={hidden ? 'eyeOff' : 'eye'} size={18} color={c.soft} />
+          </Tap>
         </View>
+
+        <Tap
+          label={hidden ? 'Show total balance' : 'Hide total balance'}
+          onPress={toggleHidden}
+          style={{ marginTop: 2 }}
+        >
+          <Animated.View style={{ opacity: maskFade }}>
+            {hidden ? (
+              <T size={40} medium>
+                ৳ •••••
+              </T>
+            ) : (
+              <Money paisa={total} size={40} />
+            )}
+          </Animated.View>
+        </Tap>
+
+        <View style={{ marginTop: 3 }}>
+          <T size={12.5} soft={!walletFilter} color={walletFilter ? c[walletFilter.wallet] : undefined}>
+            {walletFilter
+              ? str.filteringAccount(activeLabel)
+              : walletCards.length === 1
+                ? str.leftAcrossOne
+                : walletCards.length > 1
+                  ? str.leftAcrossMany(walletCards.length)
+                  : str.noBalance}
+          </T>
+        </View>
+
+        {walletCards.length > 0 && (
+          <>
+            <View style={{ height: 1, backgroundColor: c.hair, marginTop: 14, marginBottom: 6 }} />
+            <View style={{ gap: 2 }}>
+              {visibleAccounts.map((w) => {
+                const active = walletFilter?.id === w.id;
+                const when = freshnessWhen(w.time);
+                const freshness = w.estimated ? str.estTag(when) : str.smsTag(when);
+                return (
+                  <Tap
+                    key={w.id}
+                    label={`${w.label} balance. ${active ? 'Clear filter' : 'Filter by wallet'}`}
+                    selected={active}
+                    onPress={() => toggleWallet(w)}
+                    style={{
+                      minHeight: 50,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingVertical: 7,
+                      paddingHorizontal: 8,
+                      marginHorizontal: -8,
+                      borderRadius: 14,
+                      backgroundColor: active ? c.fill : 'transparent',
+                    }}
+                  >
+                    <WalletBadge wallet={w.wallet} size={28} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <T size={14} medium lines={1}>
+                          {w.label}
+                        </T>
+                        {active && (
+                          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c[w.wallet] }} />
+                        )}
+                      </View>
+                      <T size={11.5} soft lines={1}>
+                        {freshness}
+                      </T>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '42%' }}>
+                      {hidden ? (
+                        <T size={15.5} medium>
+                          ৳•••
+                        </T>
+                      ) : (
+                        <Money paisa={w.amount} size={15.5} fit />
+                      )}
+                    </View>
+                  </Tap>
+                );
+              })}
+            </View>
+            {walletCards.length > 3 && (
+              <Tap
+                label={showAllAccounts ? str.showFewerAccounts : str.showMoreAccounts(walletCards.length - 3)}
+                onPress={() => {
+                  animateLayout();
+                  setShowAllAccounts((prev) => !prev);
+                }}
+                style={{ minHeight: 36, justifyContent: 'center', paddingTop: 4 }}
+              >
+                <T size={12.5} soft center>
+                  {showAllAccounts ? str.showFewerAccounts : str.showMoreAccounts(walletCards.length - 3)}
+                </T>
+              </Tap>
+            )}
+          </>
+        )}
+      </Panel>
+
+      {/* Quiet Pabo / Dibo summary chip (hidden completely when no open loans) */}
+      {loanSummary.openCount > 0 && (
+        <Tap
+          label="Open Pabo and Dibo tracker"
+          onPress={() => open({ sheet: 'loans' })}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            minHeight: 48,
+            paddingHorizontal: 12,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: c.edge,
+            backgroundColor: c.panel,
+          }}
+        >
+          <Tile size={28} tone={iconTone('loan', c.dark)}>
+            <Icon name="loan" size={15} color={iconTone('loan', c.dark).fg} />
+          </Tile>
+          <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+            {loanSummary.paboTotal > 0 && (
+              <T size={13.5} medium color={c.positive}>
+                {hidden ? 'Pabo ৳•••' : `Pabo ${money(loanSummary.paboTotal)}`}
+              </T>
+            )}
+            {loanSummary.diboTotal > 0 && (
+              <T size={13.5} medium color={c.negative}>
+                {hidden ? 'Dibo ৳•••' : `Dibo ${money(loanSummary.diboTotal)}`}
+              </T>
+            )}
+          </View>
+          {loanSummary.overdueCount > 0 && (
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.warning }} />
+          )}
+          <Icon name="next" size={15} color={c.soft} />
+        </Tap>
       )}
 
       {/* Quiet contextual banners (warning amber / info blue, dismissible notification prompt) */}
@@ -302,18 +426,19 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
             onChange={setMonth}
             onOpen={() => open({ sheet: 'months' })}
           />
+          <View style={{ height: 1, backgroundColor: c.hair, marginTop: -2 }} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <T size={12} soft lines={1}>
                 {str.inLabel}
               </T>
-              <Money paisa={t.in} size={16} color={t.in > 0 ? c.positive : undefined} fit />
+              <Money paisa={t.in} size={16} sign={t.in > 0 ? '+' : ''} color={t.in > 0 ? c.positive : undefined} fit />
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <T size={12} soft lines={1}>
                 {str.outLabel}
               </T>
-              <Money paisa={t.out} size={16} fit />
+              <Money paisa={t.out} size={16} sign={t.out > 0 ? '-' : ''} color={t.out > 0 ? c.negative : undefined} fit />
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2, alignItems: 'flex-end' }}>
               <T size={12} soft lines={1}>
@@ -396,14 +521,10 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
                   <T size={14} medium lines={1}>
                     {cat.title}
                   </T>
-                  <View style={{ flexDirection: 'row', gap: 2, height: 4, width: `${Math.max(8, Math.round(cat.part * 100))}%` }}>
-                    {WALLETS.filter((w) => cat.shares[w] > 0).map((w) => (
-                      <View key={w} style={{ flex: cat.shares[w], borderRadius: 2, backgroundColor: c[w] }} />
-                    ))}
-                  </View>
+                  <View style={{ height: 4, width: `${Math.max(8, Math.round(cat.part * 100))}%`, borderRadius: 2, backgroundColor: tone.fg }} />
                 </View>
                 <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' }}>
-                  <Money paisa={cat.total} size={14.5} fit />
+                  <Money paisa={cat.total} size={14.5} color={c.negative} fit />
                   <T size={12} soft lines={1}>
                     {`${cat.percent}%`}
                   </T>
@@ -428,9 +549,11 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
       items={items}
       customCategories={customCategories}
       classifier={classifier}
+      loanTags={loanTags}
+      extraBottomPad={promptQueue.length > 0 ? 96 : 0}
       refreshing={refreshing}
       onRefresh={pullRefresh}
       onEntry={(e) => open({ sheet: 'entry', id: e.id })}
     />
   );
-}
+});

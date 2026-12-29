@@ -73,6 +73,7 @@ test('entriesToCsv outputs RFC-4180 CSV with quoted commas and exact BDT', () =>
         manual: null,
         direction: 'out',
         kind: 'payment',
+        rawKind: 'payment',
         wallet: 'bkash',
         amount: 54050,
         fee: 0,

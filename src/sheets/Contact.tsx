@@ -42,6 +42,7 @@ export function Contact({ hisab, month, onClose }: Props) {
   const [status, setStatus] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [pinSetup, setPinSetup] = useState(false);
+  const [editingCat, setEditingCat] = useState<{ id: string; name: string; icon: IconName } | null>(null);
 
   const initials = developer.name
     .split(' ')
@@ -293,7 +294,7 @@ export function Contact({ hisab, month, onClose }: Props) {
                       {r.label || r.match}
                     </T>
                     <T size={12} soft lines={1}>
-                      {[r.match, r.category, r.note].filter(Boolean).join(' · ')}
+                      {[r.match, r.kind ? `→ ${r.kind}` : null, r.category, r.note].filter(Boolean).join(' · ')}
                     </T>
                   </View>
                   <Tap
@@ -308,23 +309,61 @@ export function Contact({ hisab, month, onClose }: Props) {
             )}
             {hisab.customCategories.length > 0 && (
               <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: c.hair, paddingTop: 8 }}>
-                {hisab.customCategories.map((cat) => (
-                  <View key={cat.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Icon name={cat.icon} size={16} color={c.ink} />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <T size={13.5} lines={1}>
-                        {cat.name}
-                      </T>
+                {hisab.customCategories.map((cat) =>
+                  editingCat?.id === cat.id ? (
+                    <View key={cat.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TextInput
+                        autoFocus
+                        accessibilityLabel={`Rename ${cat.name}`}
+                        value={editingCat.name}
+                        onChangeText={(name) => setEditingCat({ ...editingCat, name })}
+                        style={{
+                          flex: 1,
+                          minHeight: 38,
+                          paddingHorizontal: 10,
+                          borderRadius: 10,
+                          backgroundColor: c.fill,
+                          color: c.ink,
+                          fontFamily: 'Geist_400Regular',
+                          fontSize: 14,
+                        }}
+                      />
+                      <Button
+                        small
+                        onPress={() => {
+                          hisab.renameCategory(cat.id, editingCat.name, cat.icon);
+                          setEditingCat(null);
+                          setStatus({ text: 'Category renamed.', tone: 'ok' });
+                        }}
+                      >
+                        {str.save}
+                      </Button>
                     </View>
-                    <Tap
-                      label={`Delete category ${cat.name}`}
-                      onPress={() => hisab.removeCategory(cat.id)}
-                      style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
-                    >
-                      <Icon name="trash" size={16} color={c.soft} />
-                    </Tap>
-                  </View>
-                ))}
+                  ) : (
+                    <View key={cat.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Icon name={cat.icon} size={16} color={c.ink} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <T size={13.5} lines={1}>
+                          {cat.name}
+                        </T>
+                      </View>
+                      <Tap
+                        label={`Rename category ${cat.name}`}
+                        onPress={() => setEditingCat({ id: cat.id, name: cat.name, icon: cat.icon })}
+                        style={{ width: 34, height: 34, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Icon name="edit" size={15} color={c.soft} />
+                      </Tap>
+                      <Tap
+                        label={`Delete category ${cat.name}`}
+                        onPress={() => hisab.removeCategory(cat.id)}
+                        style={{ width: 34, height: 34, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Icon name="trash" size={16} color={c.soft} />
+                      </Tap>
+                    </View>
+                  ),
+                )}
               </View>
             )}
           </View>

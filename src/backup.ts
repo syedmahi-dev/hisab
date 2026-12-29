@@ -1,4 +1,5 @@
 // Pure TypeScript offline backup & CSV helpers. Zero React Native imports so node --test runs directly.
+import type { Loan } from './context';
 import type { Entry, EntryOverride, Manual, Rule } from './parser';
 
 export type BackupCategory = { id: string; name: string; icon: string };
@@ -12,6 +13,8 @@ export type BackupPayload = {
   entryOverrides: EntryOverride[];
   customCategories: BackupCategory[];
   settings: Record<string, string>;
+  loans?: Loan[];
+  promptDismissals?: string[];
 };
 
 const SAFE_SETTINGS = new Set(['theme', 'lang', 'monthly_budget', 'notif_dismissed']);
@@ -22,6 +25,8 @@ export function createBackupJson(input: {
   entryOverrides: EntryOverride[];
   customCategories: BackupCategory[];
   settings: Record<string, string>;
+  loans?: Loan[];
+  promptDismissals?: string[];
   exportedAt?: number;
 }): string {
   const safeSettings: Record<string, string> = {};
@@ -37,6 +42,8 @@ export function createBackupJson(input: {
     entryOverrides: input.entryOverrides,
     customCategories: input.customCategories,
     settings: safeSettings,
+    loans: input.loans ?? [],
+    promptDismissals: input.promptDismissals ?? [],
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -102,6 +109,7 @@ export function parseBackupJson(raw: string): BackupPayload | null {
         category: typeof r.category === 'string' ? r.category : null,
         label: typeof r.label === 'string' ? r.label : null,
         note: typeof r.note === 'string' ? r.note : null,
+        kind: typeof r.kind === 'string' ? (r.kind as Rule['kind']) : null,
       });
     }
 
@@ -114,6 +122,7 @@ export function parseBackupJson(raw: string): BackupPayload | null {
         label: typeof o.label === 'string' ? o.label : null,
         note: typeof o.note === 'string' ? o.note : null,
         excluded: o.excluded === 1 ? 1 : null,
+        kind: typeof o.kind === 'string' ? (o.kind as EntryOverride['kind']) : null,
       });
     }
 
@@ -130,6 +139,42 @@ export function parseBackupJson(raw: string): BackupPayload | null {
       if (SAFE_SETTINGS.has(k) && typeof v === 'string') settings[k] = v;
     }
 
+    const loans: Loan[] = [];
+    if (Array.isArray(parsed.loans)) {
+      for (const l of parsed.loans) {
+        if (!isRecord(l)) return null;
+        if (
+          (l.kind !== 'lent' && l.kind !== 'borrowed') ||
+          typeof l.personKey !== 'string' ||
+          typeof l.personName !== 'string' ||
+          typeof l.amount !== 'number' ||
+          !Number.isFinite(l.amount) ||
+          l.amount <= 0
+        ) {
+          return null;
+        }
+        loans.push({
+          id: typeof l.id === 'number' ? l.id : 0,
+          entryId: typeof l.entryId === 'string' ? l.entryId : null,
+          personKey: l.personKey,
+          personName: l.personName,
+          kind: l.kind,
+          amount: Math.round(l.amount),
+          settledAmount: typeof l.settledAmount === 'number' && Number.isFinite(l.settledAmount) ? Math.max(0, Math.round(l.settledAmount)) : 0,
+          dueAt: typeof l.dueAt === 'number' && Number.isFinite(l.dueAt) ? Math.round(l.dueAt) : null,
+          note: typeof l.note === 'string' ? l.note : '',
+          settled: l.settled === 1 ? 1 : 0,
+          createdAt: typeof l.createdAt === 'number' && Number.isFinite(l.createdAt) ? Math.round(l.createdAt) : Date.now(),
+          settledAt: typeof l.settledAt === 'number' && Number.isFinite(l.settledAt) ? Math.round(l.settledAt) : null,
+          settledByEntryId: typeof l.settledByEntryId === 'string' ? l.settledByEntryId : null,
+        });
+      }
+    }
+
+    const promptDismissals = Array.isArray(parsed.promptDismissals)
+      ? parsed.promptDismissals.filter((x): x is string => typeof x === 'string')
+      : [];
+
     return {
       app: 'hisab',
       schema: 1,
@@ -139,6 +184,8 @@ export function parseBackupJson(raw: string): BackupPayload | null {
       entryOverrides,
       customCategories,
       settings,
+      loans,
+      promptDismissals,
     };
   } catch {
     return null;

@@ -246,3 +246,87 @@ export function trainClassifier(userSamples: ClassifierSample[] = []): Classifie
     },
   };
 }
+
+export type KindSample = { text: string; fromKind: string; toKind: string; weight?: number };
+export type KindPrediction = { kind: string; confidence: number };
+export type KindClassifier = {
+  predictKind: (fromKind: string, text: string) => KindPrediction | null;
+  taughtCount: number;
+};
+
+// On-device Naive Bayes learner for transaction type transitions (e.g. Sent -> Payment).
+// Only fires when at least one text feature overlaps a merchant/note the user actually reclassified.
+export function trainKindClassifier(samples: KindSample[] = []): KindClassifier {
+  const taughtCount = samples.filter((s) => s.toKind && s.fromKind && s.toKind !== s.fromKind).length;
+  if (taughtCount === 0) {
+    return { predictKind: () => null, taughtCount: 0 };
+  }
+
+  const taughtTextVocab = new Set<string>();
+  const counts = new Map<string, Map<string, number>>();
+  const classTotals = new Map<string, number>();
+  const vocab = new Set<string>();
+
+  for (const s of samples) {
+    const toKind = s.toKind.trim();
+    const fromKind = s.fromKind.trim();
+    if (!toKind || !fromKind) continue;
+    const textFeats = featuresOf(s.text);
+    if (toKind !== fromKind) {
+      for (const f of textFeats) taughtTextVocab.add(f);
+    }
+    const feats = [...textFeats, `from:${fromKind}`];
+    const weight = s.weight ?? (toKind !== fromKind ? 4 : 1);
+    let map = counts.get(toKind);
+    if (!map) {
+      map = new Map<string, number>();
+      counts.set(toKind, map);
+      classTotals.set(toKind, 0);
+    }
+    for (const f of feats) {
+      vocab.add(f);
+      map.set(f, (map.get(f) ?? 0) + weight);
+      classTotals.set(toKind, (classTotals.get(toKind) ?? 0) + weight);
+    }
+  }
+
+  const classes = [...counts.keys()];
+  const vocabSize = Math.max(1, vocab.size);
+
+  return {
+    taughtCount,
+    predictKind(fromKind: string, text: string): KindPrediction | null {
+      const textFeats = featuresOf(text);
+      if (textFeats.length === 0 || !textFeats.some((f) => taughtTextVocab.has(f))) return null;
+      const relevant = [...textFeats.filter((f) => vocab.has(f)), `from:${fromKind}`];
+
+      const scores: [string, number][] = classes.map((kind) => {
+        const map = counts.get(kind)!;
+        const denom = (classTotals.get(kind) ?? 0) + vocabSize;
+        let logScore = 0;
+        for (const f of relevant) {
+          const boost = f.startsWith('w:') ? 2 : 1;
+          logScore += boost * Math.log(((map.get(f) ?? 0) + 1) / denom);
+        }
+        return [kind, logScore];
+      });
+
+      scores.sort((a, b) => b[1] - a[1]);
+      const best = scores[0][0];
+      if (best === fromKind) return null;
+
+      const maxLog = scores[0][1];
+      let sumExp = 0;
+      const exps = scores.map(([, s]) => {
+        const e = Math.exp(s - maxLog);
+        sumExp += e;
+        return e;
+      });
+      const topProb = exps[0] / sumExp;
+      const secondProb = exps.length > 1 ? exps[1] / sumExp : 0;
+
+      if (topProb < 0.62 || topProb - secondProb < 0.2) return null;
+      return { kind: best, confidence: topProb };
+    },
+  };
+}

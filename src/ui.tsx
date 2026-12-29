@@ -117,6 +117,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 export function animateLayout() {
+  if (Platform.OS === 'android') return;
   LayoutAnimation.configureNext({
     duration: 200,
     create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
@@ -141,11 +142,15 @@ type TapProps = {
 export function Tap({ children, onPress, label, selected, disabled, style }: TapProps) {
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(1)).current;
-  const press = (toScale: number, toOpacity: number) => {
-    Animated.parallel([
-      Animated.spring(scale, { toValue: toScale, speed: 36, bounciness: 4, useNativeDriver: true }),
-      Animated.timing(opacity, { toValue: toOpacity, duration: 90, useNativeDriver: true }),
-    ]).start();
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
+  const press = (toScale: number, toOpacity: number, duration: number) => {
+    animRef.current?.stop();
+    const anim = Animated.parallel([
+      Animated.timing(scale, { toValue: toScale, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: toOpacity, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    ]);
+    animRef.current = anim;
+    anim.start();
   };
   return (
     <AnimatedPressable
@@ -155,10 +160,10 @@ export function Tap({ children, onPress, label, selected, disabled, style }: Tap
       disabled={disabled}
       onPress={onPress}
       onPressIn={() => {
-        if (!disabled) press(0.975, 0.72);
+        if (!disabled) press(0.975, 0.78, 65);
       }}
       onPressOut={() => {
-        if (!disabled) press(1, 1);
+        if (!disabled) press(1, 1, 110);
       }}
       style={[style, { opacity: disabled ? 0.35 : opacity, transform: [{ scale }] }]}
     >
@@ -194,12 +199,12 @@ export function Glass({ children, radius, sheet, style }: GlassProps) {
   const color = CAN_BLUR ? (sheet ? c.sheet : c.bar) : c.solid;
   const boxShadow = sheet ? '0px 24px 60px rgba(10,14,28,0.30)' : '0px 14px 34px rgba(10,14,28,0.16)';
   return (
-    <View style={[{ flexShrink: 1, borderRadius: radius, boxShadow }, style]}>
+    <View style={[{ flexShrink: 1, borderRadius: radius }, Platform.OS === 'ios' ? { boxShadow } : undefined, style]}>
       <BlurView
         blurTarget={target ?? undefined}
         blurMethod={CAN_BLUR && blurReady ? 'dimezisBlurViewSdk31Plus' : 'none'}
-        blurReductionFactor={2}
-        intensity={sheet ? 90 : 80}
+        blurReductionFactor={4}
+        intensity={sheet ? 68 : 58}
         tint={c.dark ? 'dark' : 'light'}
         style={{ flexShrink: 1, borderRadius: radius, borderWidth: 1, borderColor: c.edge, overflow: 'hidden' }}
       >
@@ -227,6 +232,53 @@ export function WalletMark({ wallet, size = 8 }: { wallet: Wallet; size?: number
     <Svg width={size} height={size} viewBox="0 0 10 10">
       <Path d={MARKS[wallet]} fill={ring ? 'none' : c[wallet]} stroke={ring ? c.cash : 'none'} strokeWidth={2.4} />
     </Svg>
+  );
+}
+
+const WALLET_MONOGRAM: Partial<Record<Wallet, string>> = {
+  bkash: 'b',
+  nagad: 'N',
+  rocket: 'R',
+};
+
+// Crisp flat-tinted wallet badge (zero gradients) used on Home wallet balance cards.
+export function WalletBadge({ wallet, size = 24 }: { wallet: Wallet; size?: number }) {
+  const c = useColors();
+  const tintMap: Record<Wallet, { bg: string; fg: string }> = {
+    bkash: { bg: c.dark ? 'rgba(255,95,162,0.18)' : 'rgba(232,49,127,0.12)', fg: c.bkash },
+    nagad: { bg: c.dark ? 'rgba(255,162,77,0.18)' : 'rgba(229,114,0,0.12)', fg: c.nagad },
+    rocket: { bg: c.dark ? 'rgba(155,130,255,0.18)' : 'rgba(122,90,248,0.12)', fg: c.rocket },
+    bank: { bg: c.dark ? 'rgba(152,162,179,0.18)' : 'rgba(94,107,128,0.12)', fg: c.bank },
+    cash: { bg: c.dark ? 'rgba(142,142,147,0.18)' : 'rgba(124,133,152,0.12)', fg: c.cash },
+  };
+  const letter = WALLET_MONOGRAM[wallet];
+  const { bg, fg } = tintMap[wallet];
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 3,
+        backgroundColor: bg,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {letter ? (
+        <Text
+          style={{
+            color: fg,
+            fontFamily: 'Geist_500Medium',
+            fontSize: Math.round(size * 0.56),
+            includeFontPadding: false,
+          }}
+        >
+          {letter}
+        </Text>
+      ) : (
+        <WalletMark wallet={wallet} size={Math.round(size * 0.44)} />
+      )}
+    </View>
   );
 }
 
@@ -514,6 +566,22 @@ export function TabBar({ tab, onTab, onAdd }: { tab: Tab; onTab: (tab: Tab) => v
   const { left, right, bottom } = useSafeAreaInsets();
   const { tablet, dockMax } = useLayout();
   const labels: Record<Tab, string> = { home: str.home, in: str.moneyIn, out: str.moneyOut };
+  const [innerWidth, setInnerWidth] = useState(0);
+  const pillIndex = useRef(new Animated.Value(TABS.findIndex(([id]) => id === tab))).current;
+
+  useEffect(() => {
+    const idx = TABS.findIndex(([id]) => id === tab);
+    Animated.spring(pillIndex, {
+      toValue: idx,
+      stiffness: 380,
+      damping: 32,
+      mass: 0.8,
+      useNativeDriver: true,
+    }).start();
+  }, [tab, pillIndex]);
+
+  const pillWidth = innerWidth > 0 ? innerWidth / TABS.length : 0;
+
   return (
     <View
       pointerEvents="box-none"
@@ -527,33 +595,62 @@ export function TabBar({ tab, onTab, onAdd }: { tab: Tab; onTab: (tab: Tab) => v
     >
       <View style={{ width: '100%', maxWidth: tablet ? dockMax : undefined, flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
         <Glass radius={33} style={{ flex: 1 }}>
-          <View style={{ flexDirection: 'row', padding: 5 }}>
-            {TABS.map(([id]) => {
-              const name = labels[id];
-              const on = id === tab;
-              return (
-                <Tap
-                  key={id}
-                  label={name}
-                  selected={on}
-                  onPress={() => onTab(id)}
+          <View style={{ padding: 5 }}>
+            <View
+              onLayout={(e) => {
+                const w = e.nativeEvent.layout.width;
+                if (w > 0 && w !== innerWidth) setInnerWidth(w);
+              }}
+              style={{ flexDirection: 'row', position: 'relative' }}
+            >
+              {pillWidth > 0 && (
+                <Animated.View
+                  pointerEvents="none"
                   style={{
-                    flex: 1,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 2,
-                    paddingVertical: 8,
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    width: pillWidth,
                     borderRadius: 28,
-                    backgroundColor: on ? c.fill : 'transparent',
+                    backgroundColor: c.fill,
+                    transform: [
+                      {
+                        translateX: pillIndex.interpolate({
+                          inputRange: [0, TABS.length - 1],
+                          outputRange: [0, pillWidth * (TABS.length - 1)],
+                        }),
+                      },
+                    ],
                   }}
-                >
-                  <Icon name={id} color={on ? c.ink : c.soft} />
-                  <T size={11.5} medium={on} color={on ? c.ink : c.soft} lines={1}>
-                    {name}
-                  </T>
-                </Tap>
-              );
-            })}
+                />
+              )}
+              {TABS.map(([id]) => {
+                const name = labels[id];
+                const on = id === tab;
+                return (
+                  <Tap
+                    key={id}
+                    label={name}
+                    selected={on}
+                    onPress={() => onTab(id)}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 2,
+                      paddingVertical: 8,
+                      borderRadius: 28,
+                    }}
+                  >
+                    <Icon name={id} color={on ? c.ink : c.soft} />
+                    <T size={11.5} medium={on} color={on ? c.ink : c.soft} lines={1}>
+                      {name}
+                    </T>
+                  </Tap>
+                );
+              })}
+            </View>
           </View>
         </Glass>
         <Tap
@@ -582,6 +679,7 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   const { height, tablet, sheetMax } = useLayout();
   const up = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
+  const dragVal = useRef(0);
   const scrollY = useRef(0);
   const closing = useRef(false);
   const onCloseRef = useRef(onClose);
@@ -591,20 +689,24 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   const dismiss = useRef(() => {
     if (closing.current) return;
     closing.current = true;
+    const endDrag = Math.max(140, dragVal.current + 120);
     Animated.parallel([
-      Animated.timing(up, { toValue: 0, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
-      Animated.timing(dragY, { toValue: 180, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(up, { toValue: 0, duration: 165, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(dragY, { toValue: endDrag, duration: 165, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => onCloseRef.current());
   }).current;
 
   const onDragMove = (_: unknown, g: { dy: number }) => {
-    dragY.setValue(g.dy > 0 ? g.dy : g.dy * 0.18);
+    const next = g.dy > 0 ? g.dy : g.dy * 0.18;
+    dragVal.current = next;
+    dragY.setValue(next);
   };
   const onDragEnd = (_: unknown, g: { dy: number; vy: number }) => {
     if (g.dy > 90 || g.vy > 0.75) {
       dismiss();
     } else {
-      Animated.spring(dragY, { toValue: 0, damping: 22, stiffness: 280, useNativeDriver: true }).start();
+      dragVal.current = 0;
+      Animated.spring(dragY, { toValue: 0, damping: 28, stiffness: 360, mass: 0.8, useNativeDriver: true }).start();
     }
   };
 
@@ -628,13 +730,15 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
   ).current;
 
   useEffect(() => {
-    Animated.spring(up, {
-      toValue: 1,
-      damping: 22,
-      stiffness: 240,
-      mass: 0.9,
-      useNativeDriver: true,
-    }).start();
+    const frame = requestAnimationFrame(() => {
+      Animated.timing(up, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [up]);
 
   useEffect(() => {
@@ -649,8 +753,9 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
     up,
     dragY.interpolate({ inputRange: [0, 320], outputRange: [1, 0], extrapolate: 'clamp' }),
   );
+  const sheetOpacity = up.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] });
   const translateY = Animated.add(
-    up.interpolate({ inputRange: [0, 1], outputRange: [tablet ? 28 : 80, 0] }),
+    up.interpolate({ inputRange: [0, 1], outputRange: [tablet ? 24 : 56, 0] }),
     dragY,
   );
 
@@ -673,11 +778,13 @@ export function Sheet({ children, onClose }: { children: ReactNode; onClose: () 
       >
         <Animated.View
           {...bodyPan.panHandlers}
+          renderToHardwareTextureAndroid
           style={{
             width: '100%',
             maxWidth: tablet ? sheetMax : undefined,
             maxHeight,
             flexShrink: 1,
+            opacity: sheetOpacity,
             transform: [{ translateY }],
           }}
         >

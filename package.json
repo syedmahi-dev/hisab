@@ -1,6 +1,6 @@
 {
   "name": "hisab",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/anek-bangla": "^0.4.1",
@@ -28,7 +28,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "node --test tests/parser.test.mjs tests/classifier.test.mjs tests/backup.test.mjs",
+    "test": "node --test tests/parser.test.mjs tests/classifier.test.mjs tests/backup.test.mjs tests/context.test.mjs",
     "types": "tsc --noEmit",
     "phone": "node scripts/phone.mjs"
   },

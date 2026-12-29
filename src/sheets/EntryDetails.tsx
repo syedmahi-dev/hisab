@@ -13,6 +13,8 @@ type Props = {
   entry: Entry;
   customCategories: CustomCategory[];
   classifier?: Classifier;
+  loanTag?: string;
+  onOpenLoans?: () => void;
   onClassify: () => void;
   onToggleExcluded: (excluded: boolean) => void;
   onEdit: () => void;
@@ -20,7 +22,18 @@ type Props = {
   onClose: () => void;
 };
 
-export function EntryDetails({ entry, customCategories, classifier, onClassify, onToggleExcluded, onEdit, onDelete, onClose }: Props) {
+export function EntryDetails({
+  entry,
+  customCategories,
+  classifier,
+  loanTag,
+  onOpenLoans,
+  onClassify,
+  onToggleExcluded,
+  onEdit,
+  onDelete,
+  onClose,
+}: Props) {
   const c = useColors();
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
@@ -46,13 +59,34 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
           <Money
             paisa={entry.amount}
             size={31}
-            sign={entry.direction === 'in' ? '+ ' : ''}
-            color={entry.returnedAt !== null ? undefined : entry.direction === 'in' ? c.positive : undefined}
+            sign={entry.direction === 'in' ? '+ ' : '- '}
+            color={entry.returnedAt !== null || entry.excluded ? undefined : entry.direction === 'in' ? c.positive : c.negative}
             strike={entry.returnedAt !== null}
             fit
           />
         </View>
       </View>
+
+      {loanTag && onOpenLoans && (
+        <Tap
+          label="Open Pabo and Dibo"
+          onPress={onOpenLoans}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderRadius: 18,
+            backgroundColor: c.infoSoft,
+          }}
+        >
+          <T size={13.5} medium color={c.info}>
+            {`Tracked in Pabo & Dibo · ${loanTag}`}
+          </T>
+          <Icon name="next" size={14} color={c.info} />
+        </Tap>
+      )}
 
       {why !== '' && (
         <Panel
@@ -89,7 +123,11 @@ export function EntryDetails({ entry, customCategories, classifier, onClassify, 
           </Fact>
         )}
         <Fact grow label="Type">
-          <T right>{KIND_NAMES[entry.kind] + (entry.manual ? ', added by hand' : '')}</T>
+          <T right>
+            {entry.kind !== entry.rawKind
+              ? `${KIND_NAMES[entry.kind]} (from ${KIND_NAMES[entry.rawKind]})${entry.mlKind ? ' · ML' : ''}`
+              : KIND_NAMES[entry.kind] + (entry.manual ? ', added by hand' : '')}
+          </T>
         </Fact>
         <Fact grow label="Wallet">
           <WalletMark wallet={entry.wallet} />

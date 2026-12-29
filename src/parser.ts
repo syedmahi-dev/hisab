@@ -23,19 +23,36 @@ export type Manual = {
   counted: number;
 };
 
-export type Rule = { match: string; category: string | null; label: string | null; note?: string | null };
+export const directionForKind = (kind: Kind): Direction =>
+  kind === 'received' || kind === 'cashin' || kind === 'other' ? 'in' : 'out';
+
+export type Rule = {
+  match: string;
+  category: string | null;
+  label: string | null;
+  note?: string | null;
+  kind?: Kind | null;
+};
 export type EntryOverride = {
   entryId: string;
   category: string | null;
   label: string | null;
   note?: string | null;
   excluded?: number | null;
+  kind?: Kind | null;
 };
-export type Overrides = { rules?: Record<string, Rule>; entryOverrides?: Record<string, EntryOverride> };
+export type KindLearner = { predictKind: (fromKind: string, text: string) => { kind: string; confidence: number } | null };
+export type Overrides = {
+  rules?: Record<string, Rule>;
+  entryOverrides?: Record<string, EntryOverride>;
+  kindClassifier?: KindLearner;
+};
 
 export type Entry = Omit<Manual, 'id' | 'counted'> & {
   id: string;
   rawName: string; // original parsed or manual name, used to key remembered rules
+  rawKind: Kind; // original parsed or manual transaction type before custom reclassification
+  mlKind?: boolean; // true when kind was predicted by the on-device type-transition ML
   category: string | null; // explicit override category ID, or null for auto
   manual: Manual | null; // null means it came from an SMS
   trxId: string;
@@ -47,8 +64,23 @@ export type Entry = Omit<Manual, 'id' | 'counted'> & {
 };
 
 export type ToCheck = { id: number; wallet: Wallet; time: number; body: string };
-export type Balances = Partial<Record<Wallet, { amount: number; time: number }>>;
-export type BankBalance = { key: string; name: string; amount: number; time: number };
+export type BalanceInfo = {
+  amount: number;
+  time: number;
+  anchorTime: number;
+  estimated: boolean;
+  deltaCount: number;
+};
+export type Balances = Partial<Record<Wallet, BalanceInfo>>;
+export type BankBalance = {
+  key: string;
+  name: string;
+  amount: number;
+  time: number;
+  anchorTime: number;
+  estimated: boolean;
+  deltaCount: number;
+};
 
 export type Sms = Pick<Manual, 'direction' | 'kind' | 'name' | 'note' | 'amount' | 'fee' | 'time'> & {
   result: 'entry' | 'check' | 'back' | 'skip';
@@ -137,16 +169,23 @@ export function bankNameOf(sender: string): string {
   return BANK_LABELS.find(([re]) => re.test(clean))?.[1] ?? (clean || 'Bank');
 }
 
-const TK = String.raw`(?:Tk\.?|BDT|৳)\s*(\d[\d,]*(?:\.\d+)?)`;
+const MONEY_NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
+const CUR = String.raw`(?:Tk\.?|BDT|৳|টাকা)`;
+const TK = String.raw`(?:${CUR}\s*${MONEY_NUM}|(?<![*\d.])${MONEY_NUM}\s*(?:BDT|Tk\.?|টাকা)(?!\d))`;
 const ANY_AMOUNT = new RegExp(TK, 'i');
 const AMOUNT_LINE = new RegExp(String.raw`Amount\s*:?\s*` + TK, 'i');
 const FEE = new RegExp(String.raw`\b(?:Fee|Charge)\s*:?\s*` + TK, 'i');
-const BALANCE = /\b(?:Avl\.?\s*)?Bal(?:ance)?\b\s*:?\s*(?:(?:Tk\.?|BDT|৳)\s*)?(\d[\d,]*(?:\.\d+)?)/i;
+const BALANCE =
+  /(?:\b(?:Avl\.?|Available|Current|Curr\.?|Net|Rem(?:aining)?|A\/C)\s*(?:Bal(?:ance)?|Amount|Amt)\b|\bBal(?:ance)?\b|ব্যালেন্স)\s*(?:is\s*)?:?\s*(?:(?:Tk\.?|BDT|৳|টাকা)\s*)?(\d[\d,]*(?:\.\d+)?)(?:\s*(?:BDT|Tk\.?|টাকা))?/i;
 const TRX_ID = /T(?:rx|xn)\s?ID\s*:?\s*([A-Z0-9]{6,})/i;
+const PROMO =
+  /\b(?:offer|promo|win\s+up|chance\s+to|up\s+to|enjoy|avail|campaign|discount|voucher|coupon|hurry|limited\s+time|dial\s+\*|tap\s+to|get\s+tk|get\s+bdt)\b/i;
+const CONFIRMED_NOTIF =
+  /\b(?:payment\s+successful|send\s?money\s+successful|cash[\s-]?out\s+successful|cash[\s-]?in\s+successful|money\s+received|transaction\s+successful|you\s+have\s+(?:paid|sent|received)|has\s+been\s+(?:paid|sent|received|credited|debited|withdrawn|deposited|completed)|is\s+successful|was\s+successful)\b|সফল|পেমেন্ট\s+করেছেন|পাঠিয়েছেন|পেয়েছেন|ক্যাশ\s*আউট\s+করেছেন/i;
 
 // From the first of these words on, the SMS only gives extra details.
 // I can type anything after "Ref", so that part never decides what the message means.
-const DETAILS = /\b(?:Ref|Fee|Charge|Comm|Balance|Bal|NetBal|Avl)\b|T(?:rx|xn)\s?ID/i;
+const DETAILS = /\b(?:Ref|Fee|Charge|Comm|Balance|Bal|NetBal|Avl|Available|Current|Curr)\b|ব্যালেন্স|T(?:rx|xn)\s?ID/i;
 const CAME_BACK = /\b(?:reversed|returned|refunded)\b/i;
 const FAILED = /\b(?:failed|unsuccessful|declined|cancell?ed)\b/i;
 const RESERVED = /\bis\s+being\s+reserved\b/i;
@@ -158,20 +197,30 @@ const BEFORE_SUCCESSFUL = /(?<![A-Za-z])(?:to|from)\s+(.+?)\s+(?:is\s+)?successf
 const AFTER_TO =
   /(?<![A-Za-z])(?:to|from)\s+(?:A\/C\s*:?\s*)?["“]?\s*(.+?)\s*["”]?\s*(?=\bTk|\bBDT|\bID\b|\bBill\b|\bFee\b|\bComm\b|\bYour\b|\bAvl\b|\bBalance\b|Txn|Trx|[,;\n]|$)/i;
 const AT_PLACE =
-  /\bat\s+(.+?)(?=\s+on\s+\d|\s+(?:Avl|Bal|Tk|BDT|from|A\/C|Ref|Trx|Txn)|[.,;\n]|$)/i;
+  /\bat\s+(.+?)(?=\s+on\s+\d|\s+(?:Avl|Available|Current|Bal|Tk|BDT|from|A\/C|Ref|Trx|Txn)|[.,;\n]|$)/i;
+const BN_TO = /([^\n.,।]+?)\s+কে\s+(?:[^\n,।]{0,30}?\s)?(?:পেমেন্ট|পাঠিয়েছেন)/;
 const LAST_FROM = /^[\s\S]*\bfrom\s+(.+?)(?:\s+(?:is\s+)?successful)?\.?\s*$/i;
 
 type Type = 'recharge' | 'in' | 'cashout' | 'sent' | 'payment';
 
 // The first match wins, so the order matters.
 const TYPES: [Type, RegExp][] = [
-  ['recharge', /recharge|top[\s-]?up/i],
-  ['in', /received|credited|deposited|cashback|refund|add\s+money|cash[\s-]?in\b|salary/i],
-  ['cashout', /cash[\s-]?out|withdraw|\batm\b/i],
-  ['sent', /send\s?money|money\s+sent|\bsent\b|fund\s+transfer|\btransfer\b|\bnpsb\b|\bbeftn\b|\brtgs\b/i],
-  ['payment', /payment|\bpaid\b|\bbill\b|purchase|merchant|\bpos\b|e-?com/i],
+  ['recharge', /recharge|top[\s-]?up|রিচার্জ/i],
+  ['in', /received|credited|deposited|cashback|refund|add\s+money|cash[\s-]?in\b|salary|পেয়েছেন|রিসিভ|ক্যাশ\s*ইন|ক্যাশব্যাক|অ্যাড\s*মানি/i],
+  ['cashout', /cash[\s-]?out|withdraw|\batm\b|ক্যাশ\s*আউট/i],
+  ['sent', /send\s?money|money\s+sent|\bsent\b|fund\s+transfer|\btransfer\b|\bnpsb\b|\bbeftn\b|\brtgs\b|সেন্ড\s*মানি|পাঠিয়েছেন/i],
+  ['payment', /payment|\bpaid\b|\bbill\b|purchase|merchant|\bpos\b|e-?com|পেমেন্ট|বিল/i],
 ];
 const typeOf = (words: string): Type | null => TYPES.find(([, rule]) => rule.test(words))?.[0] ?? null;
+
+function toAsciiDigits(text: string): string {
+  return text.replace(/[০-৯]/g, (digit) => String(digit.charCodeAt(0) - 0x09e6));
+}
+
+function matchMoney(re: RegExp, text: string): string | undefined {
+  const m = re.exec(text);
+  return m ? (m[1] ?? m[2]) : undefined;
+}
 
 function toPaisa(text: string | undefined): number | null {
   if (!text) return null;
@@ -265,6 +314,7 @@ function describe(type: Type, text: string, main: string): Pick<Sms, 'direction'
     BEFORE_SUCCESSFUL.exec(text)?.[1] ??
     AFTER_TO.exec(text)?.[1] ??
     AT_PLACE.exec(text)?.[1] ??
+    BN_TO.exec(text)?.[1]?.replace(/^(?:আপনি\s+|.*?টাকা\s+)/, '') ??
     '';
   const number = type === 'payment' ? undefined : PHONE.exec(raw)?.[0];
   const unknown = type === 'payment' && /loan/i.test(main) ? 'Loan repayment' : KIND_NAMES[type];
@@ -272,7 +322,7 @@ function describe(type: Type, text: string, main: string): Pick<Sms, 'direction'
 }
 
 export function readSms(body: string, received: number): Sms {
-  const text = body.replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
+  const text = toAsciiDigits(body.replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim());
   const first = ANY_AMOUNT.exec(text);
   const sms: Sms = {
     result: 'skip',
@@ -280,8 +330,8 @@ export function readSms(body: string, received: number): Sms {
     kind: 'payment',
     name: '',
     note: '',
-    amount: toPaisa((AMOUNT_LINE.exec(text) ?? first)?.[1]) ?? 0,
-    fee: toPaisa(FEE.exec(text)?.[1]) ?? 0,
+    amount: toPaisa(matchMoney(AMOUNT_LINE, text) ?? (first ? (first[1] ?? first[2]) : undefined)) ?? 0,
+    fee: toPaisa(matchMoney(FEE, text)) ?? 0,
     time: timeIn(text) ?? received,
     balance: toPaisa(BALANCE.exec(text)?.[1]),
     trxId: (TRX_ID.exec(text)?.[1] ?? '').toUpperCase(),
@@ -298,8 +348,11 @@ export function readSms(body: string, received: number): Sms {
   const confirmedRecharge = type === 'recharge' && /\b(?:was\s+)?successful\b/i.test(main);
   const isBankAlert =
     sms.balance !== null && /\b(?:a\/c|account|card|debited|credited|withdrawn|deposited)\b/i.test(text);
-  // Offers and codes have no transaction ID. Cashback/bank alerts have balance; some recharge confirmations have neither.
-  if (!sms.trxId && !(type === 'in' && sms.balance !== null) && !confirmedRecharge && !isBankAlert) return sms;
+  const confirmedNotif = CONFIRMED_NOTIF.test(text) && !PROMO.test(text);
+  // Offers and codes have no transaction ID. Cashback/bank alerts have balance; confirmed push notifications may omit both.
+  if (!sms.trxId && !(type === 'in' && sms.balance !== null) && !confirmedRecharge && !isBankAlert && !confirmedNotif) {
+    return sms;
+  }
   if (!type) return { ...sms, result: 'check' };
   const described = describe(type, text, main);
   return { ...sms, result: 'entry', ...described, note: described.note || refIn(text) };
@@ -312,16 +365,34 @@ export function guessWallet(text: string): Wallet {
 }
 
 const DAY = 86400000;
+const DEDUP_WINDOW = 10 * 60000;
 const cache = new Map<number, Sms>();
+
+type Anchor = {
+  wallet: Wallet;
+  bankKey?: string;
+  bankName?: string;
+  amount: number;
+  anchorTime: number;
+  anchorOrder: number;
+  anchorEntryId: string | null;
+};
+
+type EntryMeta = {
+  order: number;
+  hasBalance: boolean;
+  accountKey: string;
+};
 
 // Builds the whole list from the saved messages and the entries added by hand.
 export function build(messages: Message[], manual: Manual[], overrides?: Overrides) {
   const entries: Entry[] = [];
   const toCheck: ToCheck[] = [];
   const balances: Balances = {};
-  const bankMap = new Map<string, BankBalance>();
+  const anchors = new Map<string, Anchor>();
+  const entryMeta = new Map<string, EntryMeta>();
   const seen = new Set<string>();
-  const applyOverride = (id: string, rawName: string, rawNote: string) => {
+  const applyOverride = (id: string, rawName: string, rawNote: string, rawKind: Kind, fallbackDirection: Direction) => {
     const rule = overrides?.rules?.[rawName.toLowerCase()];
     const ov = overrides?.entryOverrides?.[id];
     const name = ov?.label || rule?.label || rawName;
@@ -333,25 +404,58 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
           ? rule.note
           : rawNote;
     const excluded = ov?.excluded === 1;
-    return { rawName, name, category, note, excluded };
+    const explicitKind = ov?.kind ?? rule?.kind ?? null;
+    let kind: Kind = rawKind;
+    let mlKind = false;
+    let direction: Direction = fallbackDirection;
+    if (explicitKind) {
+      kind = explicitKind;
+      direction = directionForKind(kind);
+    } else if (overrides?.kindClassifier) {
+      const text = [name, rawName, note].filter(Boolean).join(' ');
+      const pred = overrides.kindClassifier.predictKind(rawKind, text);
+      if (pred && pred.kind in KIND_NAMES && pred.kind !== rawKind) {
+        kind = pred.kind as Kind;
+        direction = directionForKind(kind);
+        mlKind = true;
+      }
+    }
+    return { rawName, rawKind, name, category, note, excluded, kind, direction, mlKind };
   };
 
-  for (const m of [...messages].sort((a, b) => a.time - b.time || a.id - b.id)) {
+  const parsed: { m: Message; wallet: Wallet; sms: Sms; bankName?: string }[] = [];
+  for (const m of messages) {
     const wallet = walletOf(m.sender);
     if (!wallet) continue;
     const sms = cache.get(m.id) ?? readSms(m.body, m.time);
     cache.set(m.id, sms);
     const bankName = wallet === 'bank' ? bankNameOf(m.sender) : undefined;
-    if (sms.balance !== null) {
-      if (wallet === 'bank' && bankName) {
-        const bankKey = bankName.toLowerCase();
-        bankMap.set(bankKey, { key: bankKey, name: bankName, amount: sms.balance, time: m.time });
-      } else {
-        balances[wallet] = { amount: sms.balance, time: m.time };
-      }
-    }
+    parsed.push({ m, wallet, sms, bankName });
+  }
+  parsed.sort((a, b) => a.sms.time - b.sms.time || a.m.time - b.m.time || a.m.id - b.m.id);
+
+  const accountKeyOf = (wallet: Wallet, bankName?: string) =>
+    wallet === 'bank' && bankName ? `bank:${bankName.toLowerCase()}` : wallet;
+
+  for (let order = 0; order < parsed.length; order++) {
+    const { m, wallet, sms, bankName } = parsed[order];
+    const bankKey = bankName?.toLowerCase();
+    const accountKey = accountKeyOf(wallet, bankName);
+    const setAnchor = (anchorEntryId: string | null) => {
+      if (sms.balance === null) return;
+      anchors.set(accountKey, {
+        wallet,
+        bankKey,
+        bankName,
+        amount: sms.balance,
+        anchorTime: sms.time,
+        anchorOrder: order,
+        anchorEntryId,
+      });
+    };
 
     if (sms.result === 'back') {
+      setAnchor(null);
       // The money came back, so mark the newest matching entry from the last 7 days.
       const paid = [...entries]
         .reverse()
@@ -366,14 +470,27 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       if (paid) paid.returnedAt = sms.time;
       continue;
     }
-    if (sms.result === 'skip') continue;
+    if (sms.result === 'skip') {
+      setAnchor(null);
+      continue;
+    }
 
-    const key = `${wallet} ${sms.trxId || m.id}`;
-    if (seen.has(key)) continue;
+    if (sms.trxId) {
+      const key = `${wallet} ${sms.trxId}`;
+      if (seen.has(key)) {
+        setAnchor(null);
+        continue;
+      }
+    }
+
     let { direction, kind, name } = sms;
     if (sms.result === 'check') {
-      if (m.choice === 'skip') continue;
+      if (m.choice === 'skip') {
+        setAnchor(null);
+        continue;
+      }
       if (!m.choice) {
+        setAnchor(null);
         toCheck.push({ id: m.id, wallet, time: sms.time, body: m.body });
         continue;
       }
@@ -384,51 +501,91 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     if (wallet === 'bank' && name === 'Payment' && m.sender.trim()) {
       name = `${m.sender.trim()} Payment`;
     }
-    seen.add(key);
+
     const id = `s${m.id}`;
-    const applied = applyOverride(id, name, sms.note);
-    entries.push({
+    const applied = applyOverride(id, name, sms.note, kind, direction);
+    const matchesWindow = (e: Entry) =>
+      !e.manual &&
+      e.wallet === wallet &&
+      (e.bankName ?? '').toLowerCase() === (bankKey ?? '') &&
+      e.direction === applied.direction &&
+      e.amount === sms.amount &&
+      Math.abs(e.time - sms.time) <= DEDUP_WINDOW;
+
+    if (sms.trxId) {
+      // Authoritative SMS replaces any nearby notification-only entry without TrxID.
+      const dupIdx = entries.findIndex((e) => !e.trxId && matchesWindow(e));
+      const entry: Entry = {
+        id,
+        manual: null,
+        wallet,
+        amount: sms.amount,
+        fee: sms.fee,
+        time: sms.time,
+        sms: m.body,
+        trxId: sms.trxId,
+        bankName,
+        counted: !applied.excluded,
+        returnedAt: null,
+        maybeTwice: false,
+        ...applied,
+      };
+      seen.add(`${wallet} ${sms.trxId}`);
+      if (dupIdx >= 0) {
+        const old = entries[dupIdx];
+        entry.returnedAt = old.returnedAt;
+        entryMeta.delete(old.id);
+        entries[dupIdx] = entry;
+      } else {
+        entries.push(entry);
+      }
+      entryMeta.set(id, { order, hasBalance: sms.balance !== null, accountKey });
+      setAnchor(id);
+      continue;
+    }
+
+    // No-TrxID notification is skipped if an entry with the same account/direction/amount already exists nearby.
+    const existingDup = entries.find(matchesWindow);
+    if (existingDup) {
+      setAnchor(existingDup.id);
+      continue;
+    }
+
+    const entry: Entry = {
       id,
       manual: null,
-      direction,
-      kind,
       wallet,
       amount: sms.amount,
       fee: sms.fee,
       time: sms.time,
       sms: m.body,
-      trxId: sms.trxId,
+      trxId: '',
       bankName,
       counted: !applied.excluded,
       returnedAt: null,
       maybeTwice: false,
       ...applied,
-    });
-  }
-
-  const bankBalances = [...bankMap.values()].sort((a, b) => b.time - a.time);
-  if (bankBalances.length > 0) {
-    balances.bank = {
-      amount: bankBalances.reduce((sum, b) => sum + b.amount, 0),
-      time: Math.max(...bankBalances.map((b) => b.time)),
     };
+    entries.push(entry);
+    entryMeta.set(id, { order, hasBalance: sms.balance !== null, accountKey });
+    setAnchor(id);
   }
 
   for (const m of manual) {
-    const { id, counted, name, note, ...rest } = m;
+    const { id, counted, name, note, kind, direction, ...rest } = m;
     const maybeTwice =
       m.wallet !== 'cash' &&
       entries.some(
         (e) =>
           !e.manual &&
           e.wallet === m.wallet &&
-          e.direction === m.direction &&
+          e.direction === direction &&
           e.amount === m.amount &&
           Math.abs(e.time - m.time) < DAY,
       );
     const trxId = (TRX_ID.exec(m.sms)?.[1] ?? '').toUpperCase();
     const entryId = `h${id}`;
-    const applied = applyOverride(entryId, name, note);
+    const applied = applyOverride(entryId, name, note, kind, direction);
     entries.push({
       ...rest,
       ...applied,
@@ -439,6 +596,56 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       returnedAt: null,
       maybeTwice,
     });
+  }
+
+  // Compute exact or rolled-forward remaining balance per anchored account.
+  const bankBalances: BankBalance[] = [];
+  for (const [accountKey, anchor] of anchors) {
+    let amount = anchor.amount;
+    let time = anchor.anchorTime;
+    let estimated = false;
+    let deltaCount = 0;
+
+    for (const e of entries) {
+      if (e.id === anchor.anchorEntryId || e.returnedAt !== null || e.maybeTwice) continue;
+      if (!e.manual) {
+        const meta = entryMeta.get(e.id);
+        if (!meta || meta.accountKey !== accountKey) continue;
+        if (meta.order <= anchor.anchorOrder || meta.hasBalance || e.time < anchor.anchorTime) continue;
+      } else {
+        if (e.wallet !== anchor.wallet || anchor.wallet === 'bank') continue;
+        if (e.time <= anchor.anchorTime) continue;
+      }
+      if (e.direction === 'in') amount += e.amount;
+      else amount = Math.max(0, amount - (e.amount + e.fee));
+      estimated = true;
+      deltaCount += 1;
+      time = Math.max(time, e.time);
+    }
+
+    const info: BalanceInfo = {
+      amount,
+      time,
+      anchorTime: anchor.anchorTime,
+      estimated,
+      deltaCount,
+    };
+    if (anchor.wallet === 'bank' && anchor.bankKey && anchor.bankName) {
+      bankBalances.push({ key: anchor.bankKey, name: anchor.bankName, ...info });
+    } else {
+      balances[anchor.wallet] = info;
+    }
+  }
+
+  bankBalances.sort((a, b) => b.time - a.time);
+  if (bankBalances.length > 0) {
+    balances.bank = {
+      amount: bankBalances.reduce((sum, b) => sum + b.amount, 0),
+      time: Math.max(...bankBalances.map((b) => b.time)),
+      anchorTime: Math.max(...bankBalances.map((b) => b.anchorTime)),
+      estimated: bankBalances.some((b) => b.estimated),
+      deltaCount: bankBalances.reduce((sum, b) => sum + b.deltaCount, 0),
+    };
   }
 
   entries.reverse(); // so the later message comes first when two have the same minute
