@@ -230,3 +230,73 @@ test('bKash app push notification format is parsed', () => {
   assert.equal(entries[0].amount, 20000);
   assert.equal(entries[0].trxId, 'DLT2FAKE01');
 });
+
+test('AB Bank POS debit with BDT and Avl Bal is parsed', () => {
+  const msg = sms(
+    'AB BANK',
+    'Your Card **1234 debited BDT 1,250.00 for POS Purchase at SHWAPNO on 29-Dec-2026. Avl Bal: BDT 15,430.50.',
+    NOW,
+  );
+  const { entries, balances } = build([msg], []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].wallet, 'bank');
+  assert.equal(entries[0].direction, 'out');
+  assert.equal(entries[0].kind, 'payment');
+  assert.equal(entries[0].name, 'SHWAPNO');
+  assert.equal(entries[0].amount, 125000);
+  assert.equal(balances.bank.amount, 1543050);
+});
+
+test('IBBL salary credit is parsed', () => {
+  const msg = sms(
+    'IBBL',
+    'Your A/C ***456 credited BDT 25,000.00 from Salary on 29/12/2026 10:00. Balance BDT 40,000.00.',
+    NOW,
+  );
+  const { entries } = build([msg], []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].wallet, 'bank');
+  assert.equal(entries[0].direction, 'in');
+  assert.equal(entries[0].kind, 'other');
+  assert.equal(entries[0].amount, 2500000);
+});
+
+test('DBBL ATM withdrawal is parsed as cashout', () => {
+  const msg = sms(
+    'DBBL',
+    'Tk 2,000.00 withdrawn from ATM at Dhanmondi on 29/12/2026 14:15. A/C Balance: Tk 8,000.00.',
+    NOW,
+  );
+  const { entries } = build([msg], []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].wallet, 'bank');
+  assert.equal(entries[0].direction, 'out');
+  assert.equal(entries[0].kind, 'cashout');
+  assert.equal(entries[0].name, 'Dhanmondi');
+  assert.equal(entries[0].amount, 200000);
+});
+
+test('Bank fund transfer is parsed as sent', () => {
+  const msg = sms(
+    'CITY BANK',
+    'Your A/C ***789 debited BDT 5,000.00 for NPSB Fund Transfer to 01700000011. Balance: BDT 12,000.00.',
+    NOW,
+  );
+  const { entries } = build([msg], []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].wallet, 'bank');
+  assert.equal(entries[0].direction, 'out');
+  assert.equal(entries[0].kind, 'sent');
+  assert.equal(entries[0].name, '01700000011');
+  assert.equal(entries[0].amount, 500000);
+});
+
+test('Bank OTP containing BDT amount is skipped', () => {
+  const msg = sms(
+    'AB BANK',
+    'Your OTP for online payment of BDT 1,500.00 is 482910. Do not share with anyone. Balance: BDT 10,000.00.',
+    NOW,
+  );
+  const { entries } = build([msg], []);
+  assert.equal(entries.length, 0);
+});
