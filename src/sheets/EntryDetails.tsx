@@ -1,0 +1,137 @@
+import * as Clipboard from 'expo-clipboard';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { clock, fullDay, money, readable, shortDay } from '../format';
+import type { Classifier } from '../classifier';
+import { type CustomCategory, Icon, resolveCategory } from '../icons';
+import { EntryTile, titleOf } from '../lists';
+import { type Entry, KIND_NAMES } from '../parser';
+import { useColors, WALLET_NAMES } from '../theme';
+import { Button, Fact, Money, Panel, Sheet, T, Tap, WalletMark } from '../ui';
+
+type Props = {
+  entry: Entry;
+  customCategories: CustomCategory[];
+  classifier?: Classifier;
+  onClassify: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+};
+
+export function EntryDetails({ entry, customCategories, classifier, onClassify, onEdit, onDelete, onClose }: Props) {
+  const c = useColors();
+  const [copied, setCopied] = useState(false);
+  const [sure, setSure] = useState(false);
+  const category = resolveCategory(entry, customCategories, classifier);
+  const why =
+    entry.returnedAt !== null
+      ? `This money came back on ${shortDay(entry.returnedAt)}, so it is not counted.`
+      : !entry.counted
+        ? 'This cash came from a cash out, so it is not counted twice.'
+        : entry.maybeTwice
+          ? 'An SMS shows the same amount on the same day. If it is the same payment, delete this one.'
+          : '';
+  return (
+    <Sheet onClose={onClose}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4 }}>
+        <EntryTile entry={entry} size={54} custom={customCategories} classifier={classifier} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={14} soft>
+            {titleOf(entry)}
+          </T>
+          <Money paisa={entry.amount} size={31} sign={entry.direction === 'in' ? '+ ' : ''} strike={entry.returnedAt !== null} fit />
+        </View>
+      </View>
+
+      {why !== '' && (
+        <Panel style={{ padding: 14, borderRadius: 20 }}>
+          <T size={14}>{why}</T>
+        </Panel>
+      )}
+
+      <Panel style={{ paddingHorizontal: 14, borderRadius: 20 }}>
+        <Fact first grow label="Category">
+          <Tap
+            label={`Change category, currently ${category.name}`}
+            onPress={onClassify}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, flexShrink: 1 }}
+          >
+            <Icon name={category.icon} size={16} color={c.ink} />
+            <T medium right lines={1}>
+              {category.name}
+            </T>
+            <Icon name="next" size={14} color={c.soft} />
+          </Tap>
+        </Fact>
+        {entry.name !== entry.rawName && entry.rawName !== '' && (
+          <Fact grow label="Original">
+            <T right>{readable(entry.rawName)}</T>
+          </Fact>
+        )}
+        <Fact grow label="Type">
+          <T right>{KIND_NAMES[entry.kind] + (entry.manual ? ', added by hand' : '')}</T>
+        </Fact>
+        <Fact grow label="Wallet">
+          <WalletMark wallet={entry.wallet} />
+          <T right>{WALLET_NAMES[entry.wallet]}</T>
+        </Fact>
+        <Fact grow label="Date">
+          <T right>{fullDay(entry.time)}</T>
+        </Fact>
+        <Fact grow label="Time">
+          <T right>{clock(entry.time)}</T>
+        </Fact>
+        <Fact grow label="Fee">
+          <T right>{entry.fee ? money(entry.fee) : 'None'}</T>
+        </Fact>
+        {entry.note !== '' && (
+          <Fact grow label="Note">
+            <T right>{entry.note}</T>
+          </Fact>
+        )}
+        {entry.trxId !== '' && (
+          <Fact grow label="Transaction ID">
+            <Tap
+              label="Copy transaction ID"
+              onPress={async () => {
+                await Clipboard.setStringAsync(entry.trxId);
+                setCopied(true);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, flexShrink: 1 }}
+            >
+              <T right lines={1}>{copied ? 'Copied' : entry.trxId}</T>
+              <Icon name="copy" size={18} color={c.ink} />
+            </Tap>
+          </Fact>
+        )}
+      </Panel>
+
+      {entry.sms !== '' && (
+        <View style={{ gap: 6 }}>
+          <T size={12.5} soft>
+            Original SMS
+          </T>
+          <View style={{ padding: 14, borderRadius: 20, borderTopLeftRadius: 7, backgroundColor: c.bubble }}>
+            <T size={13.5}>{entry.sms}</T>
+          </View>
+        </View>
+      )}
+
+      {entry.manual && (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Button quiet icon="edit" onPress={onEdit}>
+              Edit
+            </Button>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button quiet={!sure} icon="trash" onPress={() => (sure ? onDelete() : setSure(true))}>
+              {sure ? 'Yes, delete' : 'Delete'}
+            </Button>
+          </View>
+        </View>
+      )}
+    </Sheet>
+  );
+}

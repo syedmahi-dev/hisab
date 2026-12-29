@@ -1,20 +1,175 @@
+import { AnekBangla_500Medium } from '@expo-google-fonts/anek-bangla/500Medium';
+import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular';
+import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium';
+import { BlurTargetView } from 'expo-blur';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import * as SystemUI from 'expo-system-ui';
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { monthKey } from './src/format';
+import { noShares, totals } from './src/lists';
+import { Home } from './src/screens/Home';
+import { MoneyList } from './src/screens/MoneyList';
+import { Blocked, Reading, Welcome } from './src/screens/Start';
+import { AddEntry } from './src/sheets/AddEntry';
+import { CheckMessages } from './src/sheets/CheckMessages';
+import { Classify } from './src/sheets/Classify';
+import { Contact } from './src/sheets/Contact';
+import { EntryDetails } from './src/sheets/EntryDetails';
+import { Months } from './src/sheets/Months';
+import { useColors, WALLETS } from './src/theme';
+import { BlurTarget, Lights, type Tab, TabBar, TopScrim } from './src/ui';
+import { type Open, type ScreenProps, useHisab } from './src/useHisab';
+
+SplashScreen.preventAutoHideAsync();
 
 export default function App() {
+  const [ready, error] = useFonts({ Geist_400Regular, Geist_500Medium, AnekBangla_500Medium });
+  useEffect(() => {
+    if (ready || error) SplashScreen.hideAsync();
+  }, [ready, error]);
+  if (!ready && !error) return null;
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <Main />
+    </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+function Main() {
+  const c = useColors();
+  const hisab = useHisab();
+  const target = useRef<ComponentRef<typeof View>>(null);
+  const [tab, setTab] = useState<Tab>('home');
+  const [month, setMonth] = useState<number | null>(() => monthKey(Date.now()));
+  const [sheet, setSheet] = useState<Open | null>(null);
+  const [focusCategory, setFocusCategory] = useState<string | null | undefined>(undefined);
+  const close = () => setSheet(null);
+  const { phase, entries, balances } = hisab;
+
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(c.base).catch(() => {});
+  }, [c.base]);
+
+  // The back button closes a sheet first, then goes to Home, then leaves the app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sheet) setSheet(null);
+      else if (phase === 'ready' && tab !== 'home') setTab('home');
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [sheet, phase, tab]);
+
+  const shares = useMemo(() => {
+    const s = noShares();
+    if (phase !== 'ready') return { ...s, bkash: 1, nagad: 1, rocket: 1 };
+    if (tab !== 'home') {
+      return totals(entries.filter((e) => e.direction === tab && (month === null || monthKey(e.time) === month))).shares;
+    }
+    for (const w of WALLETS) s[w] = balances[w]?.amount ?? 0;
+    return s;
+  }, [phase, tab, month, entries, balances]);
+
+  const props: ScreenProps = {
+    hisab,
+    month,
+    setMonth,
+    open: setSheet,
+    onOpenCategory: (categoryId) => {
+      setFocusCategory(categoryId ?? null);
+      setTab('out');
+    },
+  };
+  const entry = sheet?.sheet === 'entry' ? entries.find((e) => e.id === sheet.id) : undefined;
+  const classifyEntry = sheet?.sheet === 'classify' ? entries.find((e) => e.id === sheet.id) : undefined;
+
+  return (
+    <BlurTarget.Provider value={target}>
+      <View style={{ flex: 1, backgroundColor: c.base }}>
+        <StatusBar style="auto" />
+        <BlurTargetView ref={target} style={{ flex: 1, backgroundColor: c.base }}>
+          <Lights shares={shares} />
+          {phase === 'welcome' && <Welcome canRead={hisab.canRead} onAllow={hisab.allow} onSkip={hisab.skip} />}
+          {phase === 'blocked' && <Blocked onRetry={hisab.allow} onSkip={hisab.skip} />}
+          {phase === 'reading' && <Reading {...hisab.progress} />}
+          {phase === 'ready' && tab === 'home' && <Home {...props} />}
+          {phase === 'ready' && tab !== 'home' && (
+            <MoneyList
+              key={tab}
+              direction={tab}
+              {...props}
+              focusCategory={tab === 'out' ? focusCategory : undefined}
+              onClearFocus={() => setFocusCategory(undefined)}
+            />
+          )}
+        </BlurTargetView>
+
+        {phase === 'ready' && <TopScrim />}
+        {phase === 'ready' && <TabBar tab={tab} onTab={setTab} onAdd={() => setSheet({ sheet: 'add' })} />}
+
+        {entry && (
+          <EntryDetails
+            key={entry.id}
+            entry={entry}
+            customCategories={hisab.customCategories}
+            classifier={hisab.classifier}
+            onClassify={() => setSheet({ sheet: 'classify', id: entry.id })}
+            onEdit={() => setSheet({ sheet: 'add', edit: entry })}
+            onDelete={() => {
+              if (entry.manual) hisab.remove(entry.manual.id);
+              close();
+            }}
+            onClose={close}
+          />
+        )}
+        {classifyEntry && (
+          <Classify
+            key={`cl_${classifyEntry.id}`}
+            entry={classifyEntry}
+            rule={hisab.rules[classifyEntry.rawName.toLowerCase()]}
+            customCategories={hisab.customCategories}
+            onAddCategory={hisab.addCategory}
+            onRemoveCategory={hisab.removeCategory}
+            onSave={(opts) => {
+              hisab.classify({ entry: classifyEntry, ...opts });
+              setSheet({ sheet: 'entry', id: classifyEntry.id });
+            }}
+            onClose={() => setSheet({ sheet: 'entry', id: classifyEntry.id })}
+          />
+        )}
+        {sheet?.sheet === 'add' && (
+          <AddEntry
+            edit={sheet.edit?.manual}
+            initialCategory={sheet.edit?.category}
+            customCategories={hisab.customCategories}
+            entries={entries}
+            onSave={(saved, category) => {
+              hisab.save(saved, category);
+              if (month !== null) setMonth(monthKey(saved.time));
+              close();
+            }}
+            onClose={close}
+          />
+        )}
+        {sheet?.sheet === 'months' && (
+          <Months
+            entries={entries}
+            month={month}
+            onPick={(next) => {
+              setMonth(next);
+              close();
+            }}
+            onClose={close}
+          />
+        )}
+        {sheet?.sheet === 'check' && <CheckMessages messages={hisab.toCheck} onChoose={hisab.choose} onClose={close} />}
+        {sheet?.sheet === 'contact' && <Contact onClose={close} />}
+      </View>
+    </BlurTarget.Provider>
+  );
+}
