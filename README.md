@@ -6,7 +6,7 @@
 
 **Privacy-first, 100% offline Android expense tracker for bKash, Nagad, Rocket, Bangladesh Banks, and Cash.**
 
-Turn wallet and bank SMS/notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
+Turn wallet and bank SMS/notifications into a clean breakdown of remaining balance across accounts, money in, money out, and where your money actually went — with **zero internet permission**.
 
 [![Version](https://img.shields.io/badge/version-1.5.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
@@ -15,7 +15,7 @@ Turn wallet and bank SMS/notifications into a clean breakdown of total balance, 
 [![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=flat-square)](https://reactnative.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square)](https://www.typescriptlang.org)
 
-[Download APK](https://github.com/syedmahi-dev/hisab/releases/latest) · [Features](#features) · [Build from Source](#build-from-source) · [Architecture](#architecture)
+[Download APK](https://github.com/syedmahi-dev/hisab/releases/latest) · [Features](#features) · [Build from Source](#build-from-source) · [Architecture](#architecture) · [Releases](#releases)
 
 </div>
 
@@ -89,7 +89,7 @@ All SMS, notifications, rules, categories, and manual entries are stored solely 
    - Open **App Info → Hisab → three dots (top right) → Allow restricted settings**.
    - Then go to **Permissions → SMS → Allow**.
    - On **Xiaomi / Redmi / Poco** phones, also enable **Service SMS** under *Other permissions*.
-4. *(Optional)* Enable **Notification access** from the Home banner to capture in-app bKash / Nagad / Rocket push notifications.
+4. *(Optional)* Enable **Notification access** from the Home banner to capture in-app bKash, Nagad, Rocket, and Bangladesh bank app push notifications.
 
 ---
 
@@ -105,7 +105,7 @@ All SMS, notifications, rules, categories, and manual entries are stored solely 
 
 ```bash
 npm install
-npm test          # Runs parser & on-device classifier unit tests
+npm test          # Runs all 52 unit tests (parser, classifier, context/loans, backup/PIN)
 npm run types     # Runs TypeScript type checking (tsc --noEmit)
 ```
 
@@ -177,18 +177,19 @@ hisab/
 
 ## Brand & Design System
 
-Hisab uses a strict **one-color-one-wallet** rule across charts, glows, tiles, and badges so every taka is immediately traceable at a glance. Everything else stays neutral slate.
+Hisab uses flat-tinted monogram badges (`[b]` bKash, `[N]` Nagad, `[R]` Rocket, `⬡` Bank, `○` Cash) with a strict **one-color-one-wallet** rule across accounts and stacked charts, paired with semantic **green** for Money In and **red** for Money Out.
 
 | Source | Mark | Light Mode | Dark Mode | Role |
 | :--- | :---: | :---: | :---: | :--- |
-| **bKash** | ● Circle | `#E8317F` | `#FF5FA2` | Telecom SMS & push receipts |
-| **Nagad** | ■ Rounded square | `#E57200` | `#FFA24D` | Telecom SMS & push receipts |
-| **Rocket** | ◆ Diamond | `#7A5AF8` | `#9B82FF` | Telecom SMS & push receipts |
+| **bKash** | `b` · ● Circle | `#E8317F` | `#FF5FA2` | Telecom SMS & push receipts |
+| **Nagad** | `N` · ■ Square | `#E57200` | `#FFA24D` | Telecom SMS & push receipts |
+| **Rocket** | `R` · ◆ Diamond | `#7A5AF8` | `#9B82FF` | Telecom SMS & push receipts |
 | **Bank** | ⬡ Hexagon | `#5E6B80` | `#B0BACB` | 26+ BD banks & banking apps |
 | **Cash** | ○ Ring | `#7C8598` | `#98A1B3` | Manual cash entries |
 
+- **Semantic colors:** Green for **Money in**, red for **Money out / Payments**, amber for warnings/overdue reminders, and flat semantic icon tones per spending category.
 - **Logo mark:** Three overlapping rounded pills in Nagad orange (`#FFA24D`), bKash pink (`#FF4F93`), and Rocket violet (`#7C5CFF`) on `#0C0F18` — representing unified local balances.
-- **Typography:** [`Geist`](https://vercel.com/font) (`400`, `500`) with tabular numerals for amounts and [`Anek Bangla`](https://fonts.google.com/specimen/Anek+Bangla) (`500`) for crisp `৳` currency glyphs.
+- **Typography:** [`Geist`](https://vercel.com/font) (`400`, `500`) with tabular numerals for aligned amounts and [`Anek Bangla`](https://fonts.google.com/specimen/Anek+Bangla) (`500`) for crisp `৳` currency glyphs.
 - **Surfaces:** Pitch-Black OLED dark (`#000000`) and clean light (`#F4F5F7`) with hardware-accelerated frosted glass (`expo-blur` `RenderEffect` on Android 12+, translucent fallback on older devices) on navigation bars, sheets, and floating toasts.
 
 ---
@@ -206,9 +207,22 @@ npm test
 ## Good to Know
 
 - **Historical in-app payments:** Android does not store past push notifications. Existing in-app transactions without a telecom SMS can be added via **`+`** (or **Paste SMS**).
-- **App uninstall:** Deleting Hisab clears its local SQLite database (`allowBackup: false`). On reinstall, remaining telecom SMS are re-read, while manual entries and custom rules are lost.
+- **App uninstall:** Deleting Hisab clears its local SQLite database (`allowBackup: false`). Before uninstalling, export an **offline JSON backup** from the Developer/Settings sheet so you can restore manual entries, rules, custom categories, and Pabo/Dibo loans later. On reinstall without a backup, only remaining telecom SMS are re-read.
 - **Spoofed senders:** SMS sender names can be spoofed at the carrier level. Always verify suspicious entries inside your official wallet app.
 - **iOS:** UI and SQLite work on iOS, though automatic SMS reading is unavailable due to platform restrictions (manual entry and **Paste SMS** remain available).
+
+---
+
+## Releases
+
+| Version | Highlights |
+| :--- | :--- |
+| **[v1.5.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.0)** | Unified **Remaining balance** card with eye toggle & `SMS`/`Est.` roll-forward, Bangla/English notification capture, SMS-first dedup, floating **Quick-Classify Toast** & **Pabo/Dibo** tracker, custom transaction type ML, green/red cashflow & tap-to-pin chart, and fluid 60fps tab/sheet transitions. |
+| **[v1.4.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.4.0)** | Offline JSON backup/restore & CSV export, saved rules & custom category manager, salted 4-digit PIN lock, **English / বাংলা** toggle, and optional monthly budget bar. |
+| **[v1.3.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.3.0)** | Live search, self-transfer exclusion toggle, per-bank balance cards, pull-to-refresh, and compact `AddEntry` flow. |
+| **[v1.2.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.2.0)** | Pitch-Black OLED dark mode, semantic icon & state colors, 1-tap theme toggle, and calm Home hierarchy. |
+| **[v1.1.2](https://github.com/syedmahi-dev/hisab/releases/tag/v1.1.2)** | 26+ BD bank SMS & banking app notifications, Android frosted glass fix, and swipe-to-close sheets. |
+| **[v1.0.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.0.0)** | Initial offline bKash, Nagad, and Rocket SMS/notification tracker, exact paisa math, spending classification, on-device Naive Bayes ML, and zero `INTERNET` permission. |
 
 ---
 
