@@ -1,9 +1,15 @@
+import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, Share, TextInput, View } from 'react-native';
 import { developer } from '../developer';
+import { monthKey, plain } from '../format';
+import { type Lang, useLang, useT } from '../i18n';
 import { Icon, type IconName } from '../icons';
+import { amountFrom } from '../parser';
 import { type ThemeMode, useColors, useThemeMode } from '../theme';
-import { Chips, Panel, Sheet, T, Tap, Tile } from '../ui';
+import { animateLayout, Button, Chips, Panel, Sheet, T, Tap, Tile } from '../ui';
+import type { Hisab } from '../useHisab';
+import { PinLock } from './PinLock';
 
 const short = (link: string) => link.replace(/^https?:\/\/(www\.)?/, '');
 const ROWS: { icon: IconName; title: string; text: string; link: string }[] = [
@@ -20,10 +26,23 @@ const THEMES: readonly (readonly [ThemeMode, string])[] = [
   ['dark', 'Dark'],
 ];
 
-export function Contact({ onClose }: { onClose: () => void }) {
+const LANGS: readonly (readonly [Lang, string])[] = [
+  ['en', 'English'],
+  ['bn', 'বাংলা'],
+];
+
+type Props = { hisab: Hisab; month: number | null; onClose: () => void };
+
+export function Contact({ hisab, month, onClose }: Props) {
   const c = useColors();
+  const str = useT();
   const { mode, setMode } = useThemeMode();
-  const [error, setError] = useState('');
+  const { lang, setLang } = useLang();
+  const [budgetText, setBudgetText] = useState(hisab.monthlyBudget > 0 ? plain(hisab.monthlyBudget) : '');
+  const [status, setStatus] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const [showRules, setShowRules] = useState(false);
+  const [pinSetup, setPinSetup] = useState(false);
+
   const initials = developer.name
     .split(' ')
     .map((word) => word.charAt(0))
@@ -31,8 +50,63 @@ export function Contact({ onClose }: { onClose: () => void }) {
     .slice(0, 2)
     .toUpperCase();
   const rows = ROWS.filter((row) => row.text !== '');
+  const ruleList = Object.values(hisab.rules);
+
+  const handleSaveBudget = () => {
+    const clean = budgetText.trim();
+    if (!clean) {
+      hisab.setMonthlyBudget(0);
+      setStatus({ text: 'Monthly budget cleared.', tone: 'ok' });
+      return;
+    }
+    const paisa = amountFrom(clean);
+    if (paisa === null) {
+      setStatus({ text: 'Enter a valid budget amount.', tone: 'err' });
+      return;
+    }
+    hisab.setMonthlyBudget(paisa);
+    setStatus({ text: 'Monthly budget saved.', tone: 'ok' });
+  };
+
+  const handleShareCsv = async () => {
+    const scoped =
+      month === null ? hisab.entries : hisab.entries.filter((e) => monthKey(e.time) === month);
+    const csv = hisab.exportCsv(scoped);
+    await Share.share({ message: csv, title: 'Hisab Ledger CSV' });
+  };
+
+  const handleCopyBackup = async () => {
+    await Clipboard.setStringAsync(hisab.exportBackupJson());
+    setStatus({ text: 'Backup JSON copied to clipboard.', tone: 'ok' });
+  };
+
+  const handleShareBackup = async () => {
+    await Share.share({ message: hisab.exportBackupJson(), title: 'Hisab Backup JSON' });
+  };
+
+  const handleRestoreBackup = async () => {
+    const raw = (await Clipboard.getStringAsync()).trim();
+    const res = hisab.restoreBackupFromJson(raw);
+    setStatus({ text: res.message, tone: res.ok ? 'ok' : 'err' });
+  };
+
+  if (pinSetup) {
+    return (
+      <PinLock
+        mode="setup"
+        onSuccess={(pin) => {
+          hisab.setPin(pin);
+          setPinSetup(false);
+          setStatus({ text: '4-digit PIN enabled.', tone: 'ok' });
+        }}
+        onCancel={() => setPinSetup(false)}
+      />
+    );
+  }
+
   return (
     <Sheet onClose={onClose}>
+      {/* Developer identity + quiet verified offline tick */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4 }}>
         <Tile size={54}>
           <T size={19} medium>
@@ -63,13 +137,209 @@ export function Contact({ onClose }: { onClose: () => void }) {
         </View>
       </View>
 
+      {/* Appearance & Language */}
       <View style={{ gap: 6, paddingHorizontal: 4 }}>
         <T size={13} soft>
-          Appearance
+          {str.appearance}
         </T>
         <Chips options={THEMES} value={mode} onChange={setMode} />
       </View>
 
+      <View style={{ gap: 6, paddingHorizontal: 4 }}>
+        <T size={13} soft>
+          {str.language}
+        </T>
+        <Chips options={LANGS} value={lang} onChange={setLang} />
+      </View>
+
+      {/* Optional Monthly Budget */}
+      <Panel style={{ gap: 8, padding: 12, borderRadius: 20 }}>
+        <View style={{ gap: 1 }}>
+          <T size={14} medium>
+            {str.monthlyBudget}
+          </T>
+          <T size={12} soft>
+            {str.monthlyBudgetHint}
+          </T>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TextInput
+            accessibilityLabel="Monthly budget in taka"
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={c.soft}
+            selectionColor={c.ink}
+            value={budgetText}
+            onChangeText={setBudgetText}
+            maxFontSizeMultiplier={1.4}
+            style={{
+              flex: 1,
+              minHeight: 40,
+              paddingHorizontal: 12,
+              borderRadius: 12,
+              backgroundColor: c.fill,
+              color: c.ink,
+              fontFamily: 'Geist_400Regular',
+              fontSize: 15,
+            }}
+          />
+          <Button small onPress={handleSaveBudget}>
+            {str.save}
+          </Button>
+          {hisab.monthlyBudget > 0 && (
+            <Button
+              small
+              quiet
+              onPress={() => {
+                setBudgetText('');
+                hisab.setMonthlyBudget(0);
+                setStatus({ text: 'Monthly budget cleared.', tone: 'ok' });
+              }}
+            >
+              {str.clear}
+            </Button>
+          )}
+        </View>
+      </Panel>
+
+      {/* Local 4-digit PIN lock */}
+      <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 20 }}>
+        <Tile size={38} tone={hisab.pinEnabled ? { fg: c.positive, bg: c.positiveSoft } : undefined}>
+          <Icon name="lock" size={18} color={hisab.pinEnabled ? c.positive : c.ink} />
+        </Tile>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={14} medium>
+            {str.appLock}
+          </T>
+          <T size={12} soft>
+            {hisab.pinEnabled ? str.pinEnabled : str.pinDisabled}
+          </T>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          <Button small quiet onPress={() => setPinSetup(true)}>
+            {hisab.pinEnabled ? str.changePin : str.setPin}
+          </Button>
+          {hisab.pinEnabled && (
+            <Button
+              small
+              quiet
+              onPress={() => {
+                hisab.clearPin();
+                setStatus({ text: 'PIN lock turned off.', tone: 'ok' });
+              }}
+            >
+              {str.turnOff}
+            </Button>
+          )}
+        </View>
+      </Panel>
+
+      {/* Offline Backup & CSV Export */}
+      <Panel style={{ gap: 8, padding: 12, borderRadius: 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Icon name="download" size={16} color={c.soft} />
+          <T size={14} medium>
+            {str.backupExport}
+          </T>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <Button small quiet onPress={handleShareCsv}>
+            {str.shareCsv}
+          </Button>
+          <Button small quiet onPress={handleCopyBackup}>
+            {str.copyBackup}
+          </Button>
+          <Button small quiet onPress={handleShareBackup}>
+            {str.shareBackup}
+          </Button>
+          <Button small quiet onPress={handleRestoreBackup}>
+            {str.restoreBackup}
+          </Button>
+        </View>
+      </Panel>
+
+      {/* Saved Rules & Custom Categories Manager */}
+      <Panel style={{ borderRadius: 20, overflow: 'hidden' }}>
+        <Tap
+          label={`${str.savedRules} and ${str.customCategories}`}
+          onPress={() => {
+            animateLayout();
+            setShowRules((prev) => !prev);
+          }}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 14,
+            minHeight: 48,
+          }}
+        >
+          <T size={14} medium>
+            {`${str.savedRules} (${ruleList.length}) · ${str.customCategories} (${hisab.customCategories.length})`}
+          </T>
+          <Icon name="down" size={16} color={c.soft} />
+        </Tap>
+        {showRules && (
+          <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 8, borderTopWidth: 1, borderTopColor: c.hair, paddingTop: 10 }}>
+            {ruleList.length === 0 ? (
+              <T size={13} soft>
+                {str.noRules}
+              </T>
+            ) : (
+              ruleList.map((r) => (
+                <View key={r.match} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T size={13.5} medium lines={1}>
+                      {r.label || r.match}
+                    </T>
+                    <T size={12} soft lines={1}>
+                      {[r.match, r.category, r.note].filter(Boolean).join(' · ')}
+                    </T>
+                  </View>
+                  <Tap
+                    label={`Delete rule ${r.match}`}
+                    onPress={() => hisab.deleteRule(r.match)}
+                    style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <Icon name="trash" size={16} color={c.soft} />
+                  </Tap>
+                </View>
+              ))
+            )}
+            {hisab.customCategories.length > 0 && (
+              <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: c.hair, paddingTop: 8 }}>
+                {hisab.customCategories.map((cat) => (
+                  <View key={cat.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Icon name={cat.icon} size={16} color={c.ink} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <T size={13.5} lines={1}>
+                        {cat.name}
+                      </T>
+                    </View>
+                    <Tap
+                      label={`Delete category ${cat.name}`}
+                      onPress={() => hisab.removeCategory(cat.id)}
+                      style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Icon name="trash" size={16} color={c.soft} />
+                    </Tap>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+      </Panel>
+
+      {status && (
+        <View style={{ paddingHorizontal: 4 }}>
+          <T size={13.5} color={status.tone === 'ok' ? c.positive : c.negative}>
+            {status.text}
+          </T>
+        </View>
+      )}
+
+      {/* Developer Contact Links */}
       {rows.length > 0 && (
         <Panel style={{ padding: 4 }}>
           {rows.map((row) => (
@@ -77,9 +347,11 @@ export function Contact({ onClose }: { onClose: () => void }) {
               key={row.title}
               label={`${row.title}, ${row.text}`}
               onPress={() => {
-                Linking.openURL(row.link).catch(() => setError(`No app on this phone can open ${row.title}.`));
+                Linking.openURL(row.link).catch(() =>
+                  setStatus({ text: `No app on this phone can open ${row.title}.`, tone: 'err' }),
+                );
               }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, padding: 7, paddingRight: 12 }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 7, paddingRight: 12 }}
             >
               <Tile>
                 <Icon name={row.icon} size={20} color={c.ink} />
@@ -94,11 +366,6 @@ export function Contact({ onClose }: { onClose: () => void }) {
             </Tap>
           ))}
         </Panel>
-      )}
-      {error !== '' && (
-        <T size={14} color={c.negative}>
-          {error}
-        </T>
       )}
 
       <View style={{ paddingHorizontal: 6 }}>

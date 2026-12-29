@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import SmsReader from '../modules/sms-reader';
+import { createBackupJson, entriesToCsv, parseBackupJson } from './backup';
 import { type ClassifierSample, trainClassifier } from './classifier';
 import * as db from './db';
-import type { CustomCategory, IconName } from './icons';
+import { type CustomCategory, type IconName, resolveCategory } from './icons';
+import { hashPin, makeSalt, verifyPin as checkPin } from './lock';
 import { build, type Entry, type EntryOverride, type Manual, type Rule, SENDER_NAMES } from './parser';
 
 const DAY = 86400000;
@@ -54,6 +56,11 @@ export function useHisab() {
   const [allowed, setAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => db.getSetting('notif_dismissed') === '1');
+  const [monthlyBudget, setMonthlyBudgetState] = useState(() => {
+    const raw = Number(db.getSetting('monthly_budget') ?? '0');
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  });
+  const [pinEnabled, setPinEnabled] = useState(() => Boolean(db.getSetting('pin_hash')));
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0, oldest: 0 });
   const [data, setData] = useState(loadSnapshot);
@@ -160,11 +167,54 @@ export function useHisab() {
     allowed,
     notifAllowed,
     notifBannerDismissed,
+    monthlyBudget,
+    setMonthlyBudget: (paisa: number) => {
+      const clean = Math.max(0, Math.round(paisa));
+      if (clean > 0) db.setSetting('monthly_budget', String(clean));
+      else db.deleteSetting('monthly_budget');
+      setMonthlyBudgetState(clean);
+    },
+    pinEnabled,
+    setPin: (pin: string) => {
+      db.setSetting('pin_hash', hashPin(pin, makeSalt()));
+      setPinEnabled(true);
+    },
+    clearPin: () => {
+      db.deleteSetting('pin_hash');
+      setPinEnabled(false);
+    },
+    verifyPin: (pin: string) => checkPin(pin, db.getSetting('pin_hash')),
     refreshing,
     pullRefresh,
     dismissNotifBanner: () => {
       db.setSetting('notif_dismissed', '1');
       setNotifBannerDismissed(true);
+    },
+    deleteRule: (match: string) => {
+      db.deleteRule(match);
+      refresh();
+    },
+    exportBackupJson: () =>
+      createBackupJson({
+        manual: db.getManual(),
+        rules: db.getRules(),
+        entryOverrides: db.getEntryOverrides(),
+        customCategories: db.getCustomCategories(),
+        settings: db.getAllSettings(),
+      }),
+    exportCsv: (list: Entry[]) =>
+      entriesToCsv(list, (e) => resolveCategory(e, data.customCategories, data.classifier).name),
+    restoreBackupFromJson: (raw: string): { ok: boolean; message: string } => {
+      const payload = parseBackupJson(raw);
+      if (!payload) return { ok: false, message: 'Clipboard does not contain a valid Hisab backup.' };
+      const stats = db.restoreBackup(payload);
+      const savedBudget = Number(db.getSetting('monthly_budget') ?? '0');
+      setMonthlyBudgetState(Number.isFinite(savedBudget) && savedBudget > 0 ? Math.round(savedBudget) : 0);
+      refresh();
+      return {
+        ok: true,
+        message: `Restored ${stats.rules} rules, ${stats.categories} categories, ${stats.addedManual} new manual entries.`,
+      };
     },
     canRead,
     progress,

@@ -44,6 +44,8 @@ const PATHS = {
   check: 'M5 12.5L9.8 17.3L19 7.5',
   close: 'M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5',
   search: 'M10.5 4.5A6 6 0 1 0 10.5 16.5A6 6 0 1 0 10.5 4.5ZM15 15L20 20',
+  lock: 'M7 11V8A5 5 0 0 1 17 8V11M6 11H18A2 2 0 0 1 20 13V19A2 2 0 0 1 18 21H6A2 2 0 0 1 4 19V13A2 2 0 0 1 6 11Z',
+  download: 'M12 4V15M7.5 10.5L12 15L16.5 10.5M5 19.5H19',
 };
 export type IconName = keyof typeof PATHS;
 

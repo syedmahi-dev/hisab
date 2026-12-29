@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import type { RawSms } from '../modules/sms-reader';
+import type { BackupPayload } from './backup';
 import type { CustomCategory } from './icons';
 import type { EntryOverride, Manual, Message, Rule } from './parser';
 
@@ -103,6 +104,8 @@ export const deleteManual = (id: number) => {
 
 export const getRules = () => db.getAllSync<Rule>('SELECT match, category, label, note FROM rules');
 
+export const deleteRule = (match: string) => db.runSync('DELETE FROM rules WHERE match = ?', match.trim().toLowerCase());
+
 export function saveRule(match: string, category: string | null, label: string | null, note: string | null = null) {
   const key = match.trim().toLowerCase();
   if (!key) return;
@@ -168,3 +171,72 @@ export const getSetting = (name: string) =>
   db.getFirstSync<{ value: string }>('SELECT value FROM settings WHERE name = ?', name)?.value ?? null;
 export const setSetting = (name: string, value: string) =>
   db.runSync('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)', name, value);
+export const deleteSetting = (name: string) => db.runSync('DELETE FROM settings WHERE name = ?', name);
+
+export function getAllSettings(): Record<string, string> {
+  const rows = db.getAllSync<{ name: string; value: string }>('SELECT name, value FROM settings');
+  const out: Record<string, string> = {};
+  for (const r of rows) out[r.name] = r.value;
+  return out;
+}
+
+export function restoreBackup(payload: BackupPayload): { addedManual: number; rules: number; categories: number } {
+  let addedManual = 0;
+  db.withTransactionSync(() => {
+    for (const cat of payload.customCategories) {
+      db.runSync('INSERT OR REPLACE INTO custom_categories (id, name, icon) VALUES (?, ?, ?)', cat.id, cat.name, cat.icon);
+    }
+    for (const rule of payload.rules) {
+      const key = rule.match.trim().toLowerCase();
+      if (!key) continue;
+      db.runSync(
+        'INSERT OR REPLACE INTO rules (match, category, label, note) VALUES (?, ?, ?, ?)',
+        key,
+        rule.category,
+        rule.label,
+        rule.note ?? null,
+      );
+    }
+    for (const ov of payload.entryOverrides) {
+      db.runSync(
+        'INSERT OR REPLACE INTO entry_overrides (entry_id, category, label, note, excluded) VALUES (?, ?, ?, ?, ?)',
+        ov.entryId,
+        ov.category,
+        ov.label,
+        ov.note ?? null,
+        ov.excluded === 1 ? 1 : null,
+      );
+    }
+    const existing = new Set(
+      db
+        .getAllSync<{ time: number; amount: number; wallet: string; name: string }>(
+          'SELECT time, amount, wallet, name FROM manual',
+        )
+        .map((r) => `${r.time}|${r.amount}|${r.wallet}|${r.name}`),
+    );
+    for (const m of payload.manual) {
+      const sig = `${m.time}|${m.amount}|${m.wallet}|${m.name}`;
+      if (existing.has(sig)) continue;
+      existing.add(sig);
+      db.runSync(
+        `INSERT INTO manual (direction, kind, name, wallet, amount, fee, time, note, sms, counted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        m.direction,
+        m.kind,
+        m.name,
+        m.wallet,
+        m.amount,
+        m.fee,
+        m.time,
+        m.note,
+        m.sms,
+        m.counted ? 1 : 0,
+      );
+      addedManual += 1;
+    }
+    for (const [k, v] of Object.entries(payload.settings)) {
+      db.runSync('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)', k, v);
+    }
+  });
+  return { addedManual, rules: payload.rules.length, categories: payload.customCategories.length };
+}

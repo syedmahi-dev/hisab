@@ -8,7 +8,7 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of total balance, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.3.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.4.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -49,7 +49,7 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
   - Works seamlessly across narrow phones, tall phones, tablets, and both portrait & landscape orientations.
   - Supports light and dark system themes with hardware-accelerated frosted glass blur (`expo-blur` on Android 12+, clean translucent fallback on older devices).
   - Color discipline: **pink** is bKash, **orange** is Nagad, **violet** is Rocket, and everything else stays neutral.
-  - Includes **Home** (total balance, wallet cards, monthly cashflow chart, top 3 spending categories), **Money in**, **Money out** (*Categories* / *Stores & people* / *By day*), manual entry with **Paste SMS**, and **Messages to check**.
+  - Includes **Home** (tap-to-hide total balance, tappable wallet & per-bank cards, **In · Out · Net** summary with optional **monthly budget bar**, monthly cashflow chart, top 3 spending categories), **Money in**, **Money out** (*Categories* / *Stores & people* / *By day*), **live search**, **pull-to-refresh**, **exclude from totals** toggle, **4-digit PIN lock**, **English / বাংলা** toggle, **Pitch-Black OLED Dark / Light / System** theme switch, **offline JSON backup/restore & CSV export**, **saved rules & custom category manager**, manual entry with **Paste SMS**, and **Messages to check**.
 
 ---
 

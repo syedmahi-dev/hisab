@@ -7,10 +7,11 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, View } from 'react-native';
+import { Animated, AppState, BackHandler, Easing, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as db from './src/db';
 import { monthKey } from './src/format';
+import { type Lang, LangProvider } from './src/i18n';
 import { Home } from './src/screens/Home';
 import { MoneyList } from './src/screens/MoneyList';
 import { Blocked, Reading, Welcome } from './src/screens/Start';
@@ -20,6 +21,7 @@ import { Classify } from './src/sheets/Classify';
 import { Contact } from './src/sheets/Contact';
 import { EntryDetails } from './src/sheets/EntryDetails';
 import { Months } from './src/sheets/Months';
+import { PinLock } from './src/sheets/PinLock';
 import { type ThemeMode, ThemeProvider, useColors } from './src/theme';
 import { BlurTarget, type Tab, TabBar, TopScrim } from './src/ui';
 import { type Open, type ScreenProps, useHisab } from './src/useHisab';
@@ -31,12 +33,21 @@ function readTheme(): ThemeMode {
   return saved === 'light' || saved === 'dark' ? saved : 'system';
 }
 
+function readLang(): Lang {
+  return db.getSetting('lang') === 'bn' ? 'bn' : 'en';
+}
+
 export default function App() {
   const [ready, error] = useFonts({ Geist_400Regular, Geist_500Medium, AnekBangla_500Medium });
   const [themeMode, setThemeModeState] = useState<ThemeMode>(readTheme);
+  const [lang, setLangState] = useState<Lang>(readLang);
   const setThemeMode = (next: ThemeMode) => {
     db.setSetting('theme', next);
     setThemeModeState(next);
+  };
+  const setLang = (next: Lang) => {
+    db.setSetting('lang', next);
+    setLangState(next);
   };
   useEffect(() => {
     if (ready || error) SplashScreen.hideAsync();
@@ -45,7 +56,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider mode={themeMode} setMode={setThemeMode}>
-        <Main />
+        <LangProvider lang={lang} setLang={setLang}>
+          <Main />
+        </LangProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -58,6 +71,22 @@ function Main() {
   const [tab, setTab] = useState<Tab>('home');
   const [month, setMonth] = useState<number | null>(() => monthKey(Date.now()));
   const [sheet, setSheet] = useState<Open | null>(null);
+  const [locked, setLocked] = useState(() => Boolean(db.getSetting('pin_hash')));
+  const bgAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background' || state === 'inactive') {
+        if (bgAt.current === null) bgAt.current = Date.now();
+      } else if (state === 'active') {
+        if (hisab.pinEnabled && bgAt.current !== null && Date.now() - bgAt.current > 10000) {
+          setLocked(true);
+        }
+        bgAt.current = null;
+      }
+    });
+    return () => sub.remove();
+  }, [hisab.pinEnabled]);
   const [focusCategory, setFocusCategory] = useState<string | null | undefined>(undefined);
   const close = () => setSheet(null);
   const { phase, entries } = hisab;
@@ -195,7 +224,10 @@ function Main() {
           />
         )}
         {sheet?.sheet === 'check' && <CheckMessages messages={hisab.toCheck} onChoose={hisab.choose} onClose={close} />}
-        {sheet?.sheet === 'contact' && <Contact onClose={close} />}
+        {sheet?.sheet === 'contact' && <Contact hisab={hisab} month={month} onClose={close} />}
+        {locked && hisab.pinEnabled && (
+          <PinLock mode="unlock" verifyPin={hisab.verifyPin} onSuccess={() => setLocked(false)} />
+        )}
       </View>
     </BlurTarget.Provider>
   );

@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { Animated, Easing, TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
-import { clock, dayTitle, monthKey } from '../format';
+import { clock, dayTitle, money, monthKey } from '../format';
+import { useT } from '../i18n';
 import { Icon } from '../icons';
 import { byCategory, byDay, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Wallet } from '../parser';
@@ -15,6 +16,7 @@ type FilterSelection = { id: string; wallet: Wallet; bankKey?: string } | null;
 
 export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenProps) {
   const c = useColors();
+  const str = useT();
   const { setMode } = useThemeMode();
   const { tablet } = useLayout();
   const {
@@ -173,7 +175,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
           <TextInput
             autoFocus
             accessibilityLabel="Search entries"
-            placeholder="Search store, number, TrxID..."
+            placeholder={str.searchPlaceholder}
             placeholderTextColor={c.soft}
             selectionColor={c.ink}
             value={query}
@@ -203,7 +205,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
         style={{ gap: 2, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 4 }}
       >
         <T size={13.5} soft>
-          Total money
+          {str.totalMoney}
         </T>
         <Animated.View style={{ opacity: maskFade }}>
           {hidden ? (
@@ -215,7 +217,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
           )}
         </Animated.View>
         <T size={12.5} soft>
-          {latest ? `Updated ${day === 'Today' ? clock(latest) : day}` : 'No balance in SMS yet'}
+          {latest ? str.updatedAt(day === 'Today' ? clock(latest) : day) : str.noBalance}
         </T>
       </Tap>
 
@@ -264,15 +266,15 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
 
       {/* Quiet contextual banners (warning amber / info blue, dismissible notification prompt) */}
       {canRead && !allowed && (
-        <Banner tone="warning" icon="smsoff" title="SMS access is off" text="New messages are not added." action="Turn on" onPress={hisab.allow} />
+        <Banner tone="warning" icon="smsoff" title={str.smsOff} text={str.smsOffDesc} action={str.turnOn} onPress={hisab.allow} />
       )}
       {canRead && !notifAllowed && !notifBannerDismissed && (
         <Banner
           tone="info"
           icon="chat"
-          title="Catch app payments"
-          text="Read bKash, Nagad, Rocket & bank notifications."
-          action="Enable"
+          title={str.catchApps}
+          text={str.catchAppsDesc}
+          action={str.enable}
           onPress={hisab.openNotifSettings}
           onDismiss={hisab.dismissNotifBanner}
         />
@@ -281,14 +283,14 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
         <Banner
           tone="warning"
           icon="tocheck"
-          title={toCheck.length === 1 ? '1 message to check' : `${toCheck.length} messages to check`}
-          text="Needs a quick tap to count."
-          action="Check"
+          title={toCheck.length === 1 ? str.checkOne : str.checkMany(toCheck.length)}
+          text={str.checkDesc}
+          action={str.check}
           onPress={() => open({ sheet: 'check' })}
         />
       )}
 
-      {/* HEAT POINT 3: Monthly cashflow card (In · Out · Net + chart) */}
+      {/* HEAT POINT 3: Monthly cashflow card (In · Out · Net + optional Budget + chart) */}
       {nothing && canRead && allowed ? (
         <NoMessages onRetry={hisab.check} onAdd={() => open({ sheet: 'add' })} />
       ) : (
@@ -303,19 +305,19 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <T size={12} soft lines={1}>
-                In
+                {str.inLabel}
               </T>
               <Money paisa={t.in} size={16} color={t.in > 0 ? c.positive : undefined} fit />
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <T size={12} soft lines={1}>
-                Out
+                {str.outLabel}
               </T>
               <Money paisa={t.out} size={16} fit />
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2, alignItems: 'flex-end' }}>
               <T size={12} soft lines={1}>
-                Net
+                {str.netLabel}
               </T>
               <Money
                 paisa={Math.abs(net)}
@@ -326,6 +328,32 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
               />
             </View>
           </View>
+          {hisab.monthlyBudget > 0 && month !== null && (() => {
+            const pct = Math.round((t.out / hisab.monthlyBudget) * 100);
+            const barColor = pct >= 100 ? c.negative : pct >= 80 ? c.warning : c.positive;
+            return (
+              <View style={{ gap: 5 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                  <T size={12} soft>
+                    {str.budget}
+                  </T>
+                  <T size={12} color={barColor}>
+                    {`${money(t.out)} / ${money(hisab.monthlyBudget)} (${pct}%)`}
+                  </T>
+                </View>
+                <View style={{ height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: c.empty }}>
+                  <View
+                    style={{
+                      height: 5,
+                      borderRadius: 3,
+                      width: `${Math.min(100, Math.max(2, pct))}%`,
+                      backgroundColor: barColor,
+                    }}
+                  />
+                </View>
+              </View>
+            );
+          })()}
           <Chart bars={bars} show="both" height={tablet ? 112 : 88} />
         </Panel>
       )}
@@ -335,7 +363,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
         <Panel style={{ padding: 12, paddingTop: 10, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, marginBottom: 2 }}>
             <T size={15} medium>
-              Top spending
+              {str.topSpending}
             </T>
             {onOpenCategory && (
               <Tap
@@ -344,7 +372,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 32, paddingHorizontal: 4 }}
               >
                 <T size={13} soft>
-                  See all
+                  {str.seeAll}
                 </T>
                 <Icon name="next" size={14} color={c.soft} />
               </Tap>
@@ -387,7 +415,7 @@ export function Home({ hisab, month, setMonth, open, onOpenCategory }: ScreenPro
       )}
       {items.length === 0 && query.trim() !== '' && (
         <Panel style={{ padding: 16 }}>
-          <T soft>{`No entries match "${query.trim()}".`}</T>
+          <T soft>{str.noMatch(query.trim())}</T>
         </Panel>
       )}
       {items.length === 0 && query.trim() === '' && !nothing && <EmptyMonth month={month} months={months} onGo={setMonth} />}

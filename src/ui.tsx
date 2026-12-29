@@ -21,6 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { digits, monthName } from './format';
+import { useT } from './i18n';
 import { Icon, type IconName } from './icons';
 import type { Wallet } from './parser';
 import { useColors } from './theme';
@@ -451,12 +452,13 @@ type MonthBarProps = {
 
 export function MonthBar({ month, first, last, onChange, onOpen }: MonthBarProps) {
   const c = useColors();
+  const str = useT();
   const arrow: ViewStyle = { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <Tap label="Choose a month" onPress={onOpen} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}>
         <T size={16} medium>
-          {month === null ? 'All time' : monthName(month)}
+          {month === null ? str.allTime : monthName(month)}
         </T>
         <Icon name="down" size={17} color={c.ink} />
       </Tap>
@@ -508,8 +510,10 @@ export function TopScrim() {
 
 export function TabBar({ tab, onTab, onAdd }: { tab: Tab; onTab: (tab: Tab) => void; onAdd: () => void }) {
   const c = useColors();
+  const str = useT();
   const { left, right, bottom } = useSafeAreaInsets();
   const { tablet, dockMax } = useLayout();
+  const labels: Record<Tab, string> = { home: str.home, in: str.moneyIn, out: str.moneyOut };
   return (
     <View
       pointerEvents="box-none"
@@ -524,7 +528,8 @@ export function TabBar({ tab, onTab, onAdd }: { tab: Tab; onTab: (tab: Tab) => v
       <View style={{ width: '100%', maxWidth: tablet ? dockMax : undefined, flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
         <Glass radius={33} style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', padding: 5 }}>
-            {TABS.map(([id, name]) => {
+            {TABS.map(([id]) => {
+              const name = labels[id];
               const on = id === tab;
               return (
                 <Tap

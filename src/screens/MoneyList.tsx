@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
 import { money, monthKey, times } from '../format';
+import { useT } from '../i18n';
 import { Icon } from '../icons';
 import { byCategory, byDay, byName, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Direction, Kind } from '../parser';
@@ -50,6 +51,7 @@ export function MoneyList({
   onClearFocus,
 }: ScreenProps & { direction: Direction; focusCategory?: string | null; onClearFocus?: () => void }) {
   const c = useColors();
+  const str = useT();
   const { tablet } = useLayout();
   const [filter, setFilter] = useState<Filter>('all');
   const [group, setGroup] = useState<GroupMode>(direction === 'out' ? 'category' : 'name');
@@ -95,7 +97,7 @@ export function MoneyList({
           : byDay(shown),
     [group, shown, hisab.customCategories, hisab.classifier],
   );
-  const everything = direction === 'in' ? 'Money in' : 'Money out';
+  const everything = direction === 'in' ? str.moneyIn : str.moneyOut;
 
   const onFilter = (next: Filter) => {
     animateLayout();
@@ -158,7 +160,7 @@ export function MoneyList({
           <TextInput
             autoFocus
             accessibilityLabel="Search entries"
-            placeholder="Search store, number, TrxID..."
+            placeholder={str.searchPlaceholder}
             placeholderTextColor={c.soft}
             selectionColor={c.ink}
             value={query}
@@ -197,7 +199,7 @@ export function MoneyList({
       <Chips options={GROUPS[direction]} value={group} onChange={onGroup} />
       {items.length === 0 && query.trim() !== '' && (
         <Panel style={{ padding: 16, marginTop: 8 }}>
-          <T soft>{`No entries match "${query.trim()}".`}</T>
+          <T soft>{str.noMatch(query.trim())}</T>
         </Panel>
       )}
       {items.length === 0 && query.trim() === '' && filter === 'all' && <EmptyMonth month={month} months={months} onGo={setMonth} />}
