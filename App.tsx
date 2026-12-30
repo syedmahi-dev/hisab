@@ -24,6 +24,8 @@ import { AddEntry } from './src/sheets/AddEntry';
 import { CheckMessages } from './src/sheets/CheckMessages';
 import { Classify } from './src/sheets/Classify';
 import { Contact } from './src/sheets/Contact';
+import { ReceiptConsent } from './src/sheets/ReceiptConsent';
+import { RenameAccount } from './src/sheets/RenameAccount';
 import { EntryDetails } from './src/sheets/EntryDetails';
 import { FingerprintSetup } from './src/sheets/FingerprintSetup';
 import { Loans } from './src/sheets/Loans';
@@ -133,7 +135,7 @@ function Main() {
   }, []);
 
   const handleQuickAction = (item: PromptItem, action: QuickAction) => {
-    if (item.type === 'due') return;
+    if (item.type === 'due' || item.type === 'addPing') return;
     const token = hisab.applyQuickClassify(item.entry, action);
     setIslandExpanded(false);
     if (hisab.promptPosition === 'top') {
@@ -352,7 +354,20 @@ function Main() {
             undoText={undoState?.text ?? null}
             onAction={handleQuickAction}
             onMore={(item) => {
-              if (item.type !== 'due') setSheet({ sheet: 'classify', id: item.entry.id });
+              if (item.type === 'addPing') {
+                setSheet({
+                  sheet: 'add',
+                  prefill: {
+                    wallet: item.ping.wallet,
+                    kind: item.ping.kind,
+                    direction: item.ping.direction,
+                    time: item.ping.time,
+                    pingKey: item.key,
+                  },
+                });
+              } else if (item.type !== 'due') {
+                setSheet({ sheet: 'classify', id: item.entry.id });
+              }
             }}
             onDismiss={handleQuickDismiss}
             onOpenLoans={(loanId) => setSheet({ sheet: 'loans', focusId: loanId })}
@@ -368,6 +383,9 @@ function Main() {
             customCategories={hisab.customCategories}
             classifier={hisab.classifier}
             loanTag={hisab.loanTags[entry.id]}
+            accounts={hisab.accounts}
+            accountLabels={hisab.accountLabels}
+            onSelectAccount={(accountKey) => hisab.setEntryAccount(entry.id, accountKey)}
             onOpenLoans={() => setSheet({ sheet: 'loans' })}
             onClassify={() => setSheet({ sheet: 'classify', id: entry.id })}
             onToggleExcluded={(excluded) => hisab.setExcluded(entry.id, excluded)}
@@ -402,11 +420,13 @@ function Main() {
         {sheet?.sheet === 'add' && (
           <AddEntry
             edit={sheet.edit?.manual}
+            prefill={sheet.prefill}
             initialCategory={sheet.edit?.category}
             customCategories={hisab.customCategories}
             entries={entries}
             onSave={(saved, category) => {
               const savedId = hisab.save(saved, category);
+              if (sheet.prefill?.pingKey) hisab.dismissPrompt(sheet.prefill.pingKey);
               if (month !== null) setMonth(monthKey(saved.time));
               if (saved.id) {
                 notify({ kind: 'success', title: 'Changes saved', subtitle: money(saved.amount) });
@@ -515,7 +535,29 @@ function Main() {
             month={month}
             onRequestPinFlow={setPinFlow}
             onRequestFingerprintSetup={() => setBioSetupOpen(true)}
+            onRequestReceiptConsent={() => openSheet({ sheet: 'consent' })}
             onNotify={notify}
+            onClose={close}
+          />
+        )}
+        {sheet?.sheet === 'account' && (
+          <RenameAccount
+            accountKey={sheet.key}
+            defaultLabel={sheet.defaultLabel}
+            currentLabel={hisab.accountLabels[sheet.key] ?? ''}
+            onSave={(label) => {
+              hisab.setAccountLabel(sheet.key, label);
+              notify({ kind: 'success', title: label ? `Renamed to ${label}` : 'Name reset' });
+            }}
+            onClose={close}
+          />
+        )}
+        {sheet?.sheet === 'consent' && (
+          <ReceiptConsent
+            onAgree={() => {
+              close();
+              hisab.openAccessibilitySettings();
+            }}
             onClose={close}
           />
         )}
@@ -596,7 +638,20 @@ function Main() {
           onExpandedChange={setIslandExpanded}
           onPromptAction={handleQuickAction}
           onPromptMore={(item) => {
-            if (item.type !== 'due') setSheet({ sheet: 'classify', id: item.entry.id });
+            if (item.type === 'addPing') {
+              setSheet({
+                sheet: 'add',
+                prefill: {
+                  wallet: item.ping.wallet,
+                  kind: item.ping.kind,
+                  direction: item.ping.direction,
+                  time: item.ping.time,
+                  pingKey: item.key,
+                },
+              });
+            } else if (item.type !== 'due') {
+              setSheet({ sheet: 'classify', id: item.entry.id });
+            }
           }}
           onPromptDismiss={handleQuickDismiss}
           onOpenLoans={(loanId) => setSheet({ sheet: 'loans', focusId: loanId })}

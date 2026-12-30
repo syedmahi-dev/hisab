@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+  android:accessibilityFeedbackType="feedbackGeneric"
+  android:accessibilityFlags="flagDefault"
+  android:canPerformGestures="false"
+  android:canRetrieveWindowContent="true"
+  android:description="@string/hisab_accessibility_description"
+  android:notificationTimeout="250"
+  android:packageNames="com.bKash.customerapp,com.konasl.nagad,com.dbbl.mbs.apps.main,bd.com.upay.customer,com.tappay.customer,com.abbank.abdirect,com.ibbl.cellfin,com.bracbank.astha,com.thecitybank.citytouch,com.ebl.skybanking,com.dbbl.nexus.pay,com.mtb.smartbanking,com.ucb.unet,com.primebank.myprime,com.bankasia.smartapp,com.pubalibank.pi,com.sonalibank.ewallet,com.dhakabank.go,com.tbl.tapp,com.ificbank.amarbank,com.jamunabank.justpay,com.eximbankbd.aiser,com.mercantilebank.rainbow,com.onebank.okwallet,com.nrbcbank.planet,com.redotpay,com.pathao.user" />

@@ -1,11 +1,81 @@
 import * as SQLite from 'expo-sqlite';
-import type { RawSms } from '../modules/sms-reader';
+import SmsReader, { type RawSms } from '../modules/sms-reader';
 import type { BackupPayload } from './backup';
 import type { Loan } from './context';
 import type { CustomCategory } from './icons';
 import type { EntryOverride, Manual, Message, Rule } from './parser';
 
-const db = SQLite.openDatabaseSync('hisab.db');
+const DB_NAME = 'hisab.db';
+
+// Opens hisab.db encrypted with SQLCipher using a 256-bit key wrapped in Android Keystore.
+// Seamlessly migrates an existing plaintext v1.5.x database on first launch with zero data loss.
+function openEncryptedDb(): { database: SQLite.SQLiteDatabase; encrypted: boolean } {
+  let key = '';
+  try {
+    key = SmsReader?.getDatabaseKey() ?? '';
+  } catch {
+    key = '';
+  }
+  if (!key || !SmsReader) {
+    return { database: SQLite.openDatabaseSync(DB_NAME), encrypted: false };
+  }
+
+  let candidate = SQLite.openDatabaseSync(DB_NAME);
+  const dbPath = candidate.databasePath;
+  const alreadyEncrypted = SmsReader.isFileEncrypted(dbPath);
+
+  if (!alreadyEncrypted) {
+    // Existing plaintext database — migrate atomically to SQLCipher.
+    try {
+      const encPath = `${dbPath}.enc`;
+      candidate.execSync('PRAGMA wal_checkpoint(TRUNCATE);');
+      candidate.execSync(`ATTACH DATABASE '${encPath.replace(/'/g, "''")}' AS enc KEY "x'${key}'";`);
+      candidate.execSync("SELECT sqlcipher_export('enc');");
+      candidate.execSync('DETACH DATABASE enc;');
+      candidate.closeSync();
+
+      // Verify the encrypted copy opens cleanly before replacing the original.
+      const verify = SQLite.openDatabaseSync(encPath.slice(encPath.lastIndexOf('/') + 1));
+      verify.execSync(`PRAGMA key = "x'${key}'";`);
+      verify.getFirstSync<{ c: number }>('SELECT count(*) AS c FROM sqlite_master');
+      verify.closeSync();
+
+      if (SmsReader.replaceDatabaseFile(encPath, dbPath)) {
+        candidate = SQLite.openDatabaseSync(DB_NAME);
+        candidate.execSync(`PRAGMA key = "x'${key}'";`);
+        candidate.getFirstSync<{ c: number }>('SELECT count(*) AS c FROM sqlite_master');
+        return { database: candidate, encrypted: true };
+      }
+      candidate = SQLite.openDatabaseSync(DB_NAME);
+      return { database: candidate, encrypted: false };
+    } catch (err) {
+      console.warn('SQLCipher migration skipped; keeping existing database', err);
+      try {
+        candidate.closeSync();
+      } catch {}
+      candidate = SQLite.openDatabaseSync(DB_NAME);
+      return { database: candidate, encrypted: false };
+    }
+  }
+
+  try {
+    candidate.execSync(`PRAGMA key = "x'${key}'";`);
+    candidate.getFirstSync<{ c: number }>('SELECT count(*) AS c FROM sqlite_master');
+    return { database: candidate, encrypted: true };
+  } catch (err) {
+    // Fallback if SQLCipher is unavailable on this build (keeps app usable).
+    console.warn('SQLCipher open failed; retrying without key', err);
+    try {
+      candidate.closeSync();
+    } catch {}
+    candidate = SQLite.openDatabaseSync(DB_NAME);
+    return { database: candidate, encrypted: false };
+  }
+}
+
+const opened = openEncryptedDb();
+const db = opened.database;
+export const isDatabaseEncrypted = () => opened.encrypted;
 
 db.execSync(`
   PRAGMA journal_mode = WAL;
@@ -72,6 +142,10 @@ db.execSync(`
     key TEXT PRIMARY KEY,
     dismissed_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS account_labels (
+    account_key TEXT PRIMARY KEY,
+    label TEXT NOT NULL
+  );
 `);
 
 try {
@@ -89,17 +163,47 @@ try {
 try {
   db.execSync('ALTER TABLE entry_overrides ADD COLUMN kind TEXT');
 } catch {}
+try {
+  db.execSync('ALTER TABLE messages ADD COLUMN sub_id INTEGER');
+} catch {}
+try {
+  db.execSync('ALTER TABLE entry_overrides ADD COLUMN account_key TEXT');
+} catch {}
+try {
+  db.execSync('ALTER TABLE manual ADD COLUMN account_key TEXT');
+} catch {}
 
-export const getMessages = () => db.getAllSync<Message>('SELECT id, sender, time, body, choice FROM messages');
-export const getManual = () => db.getAllSync<Manual>('SELECT * FROM manual');
+export const getMessages = () =>
+  db.getAllSync<Message>('SELECT id, sender, time, body, choice, sub_id AS subId FROM messages');
+export const getManual = () =>
+  db.getAllSync<Manual>(
+    'SELECT id, direction, kind, name, wallet, amount, fee, time, note, sms, counted, account_key AS accountKey FROM manual',
+  );
 export const newestTime = () =>
   db.getFirstSync<{ time: number | null }>('SELECT MAX(time) AS time FROM messages')?.time ?? 0;
 
 // The same SMS is never saved twice, because of the UNIQUE rule above.
+// When subId is present, backfill existing rows that previously lacked sub_id (zero data loss).
 export function saveMessages(list: RawSms[]) {
   db.withTransactionSync(() => {
     for (const m of list) {
-      db.runSync('INSERT OR IGNORE INTO messages (sender, time, body) VALUES (?, ?, ?)', m.sender, m.time, m.body);
+      const sid = typeof m.subId === 'number' && m.subId >= 0 ? Math.round(m.subId) : null;
+      db.runSync(
+        'INSERT OR IGNORE INTO messages (sender, time, body, sub_id) VALUES (?, ?, ?, ?)',
+        m.sender,
+        m.time,
+        m.body,
+        sid,
+      );
+      if (sid !== null) {
+        db.runSync(
+          'UPDATE messages SET sub_id = ? WHERE sender = ? AND time = ? AND body = ? AND sub_id IS NULL',
+          sid,
+          m.sender,
+          m.time,
+          m.body,
+        );
+      }
     }
   });
 }
@@ -108,18 +212,30 @@ export const setChoice = (id: number, choice: string) =>
   db.runSync('UPDATE messages SET choice = ? WHERE id = ?', choice, id);
 
 export function saveManual(m: Manual): number {
-  const values = [m.direction, m.kind, m.name, m.wallet, m.amount, m.fee, m.time, m.note, m.sms, m.counted];
+  const values = [
+    m.direction,
+    m.kind,
+    m.name,
+    m.wallet,
+    m.amount,
+    m.fee,
+    m.time,
+    m.note,
+    m.sms,
+    m.counted,
+    m.accountKey ?? null,
+  ];
   if (m.id) {
     db.runSync(
       `UPDATE manual SET direction = ?, kind = ?, name = ?, wallet = ?, amount = ?, fee = ?, time = ?,
-       note = ?, sms = ?, counted = ? WHERE id = ?`,
+       note = ?, sms = ?, counted = ?, account_key = ? WHERE id = ?`,
       [...values, m.id],
     );
     return m.id;
   }
   const result = db.runSync(
-    `INSERT INTO manual (direction, kind, name, wallet, amount, fee, time, note, sms, counted)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO manual (direction, kind, name, wallet, amount, fee, time, note, sms, counted, account_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     values,
   );
   return Number(result.lastInsertRowId);
@@ -160,7 +276,7 @@ export function saveRule(
 
 export const getEntryOverrides = () =>
   db.getAllSync<EntryOverride>(
-    'SELECT entry_id AS entryId, category, label, note, excluded, kind FROM entry_overrides',
+    'SELECT entry_id AS entryId, category, label, note, excluded, kind, account_key AS accountKey FROM entry_overrides',
   );
 
 export function saveEntryOverride(
@@ -170,19 +286,39 @@ export function saveEntryOverride(
   note: string | null = null,
   excluded: number | null = null,
   kind: string | null = null,
+  accountKey: string | null = null,
 ) {
-  if (!category && !label && !note && !excluded && !kind) {
+  if (!category && !label && !note && !excluded && !kind && !accountKey) {
     db.runSync('DELETE FROM entry_overrides WHERE entry_id = ?', entryId);
   } else {
     db.runSync(
-      'INSERT OR REPLACE INTO entry_overrides (entry_id, category, label, note, excluded, kind) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO entry_overrides (entry_id, category, label, note, excluded, kind, account_key) VALUES (?, ?, ?, ?, ?, ?, ?)',
       entryId,
       category,
       label,
       note,
       excluded,
       kind,
+      accountKey,
     );
+  }
+}
+
+export function getAccountLabels(): Record<string, string> {
+  const rows = db.getAllSync<{ accountKey: string; label: string }>(
+    'SELECT account_key AS accountKey, label FROM account_labels',
+  );
+  const out: Record<string, string> = {};
+  for (const r of rows) out[r.accountKey] = r.label;
+  return out;
+}
+
+export function saveAccountLabel(accountKey: string, label: string) {
+  const clean = label.trim();
+  if (!clean) {
+    db.runSync('DELETE FROM account_labels WHERE account_key = ?', accountKey);
+  } else {
+    db.runSync('INSERT OR REPLACE INTO account_labels (account_key, label) VALUES (?, ?)', accountKey, clean);
   }
 }
 

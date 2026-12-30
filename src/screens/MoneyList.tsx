@@ -211,6 +211,7 @@ export const MoneyList = memo(function MoneyList({
               key={id}
               label={name}
               selected={on}
+              hitSlop={{ top: 5, bottom: 5 }}
               onPress={() => onFilter(id)}
               style={{
                 minHeight: 34,

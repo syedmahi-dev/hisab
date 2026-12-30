@@ -64,4 +64,6 @@ test('kind classifier learns Sent -> Payment transition and skips bare phone num
   assert.equal(pred.kind, 'payment');
   assert.equal(clf.predictKind('sent', '01799999999'), null);
   assert.equal(clf.predictKind('sent', 'Random unknown xyz'), null);
+  // Must NOT flip an unrelated name merely sharing a 3-letter fragment ("sto" in "history").
+  assert.equal(clf.predictKind('sent', 'History Friend'), null);
 });

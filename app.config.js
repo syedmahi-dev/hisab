@@ -23,7 +23,7 @@ const withWindowsObjectPathMax = (config) => {
 module.exports = withWindowsObjectPathMax({
   name: 'Hisab',
   slug: 'hisab',
-  version: '1.5.5',
+  version: '1.7.0',
   orientation: 'default',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
@@ -51,5 +51,6 @@ module.exports = withWindowsObjectPathMax({
   ios: { bundleIdentifier: 'com.hisab.money', supportsTablet: false },
   plugins: [
     ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 150, backgroundColor: '#0C0F18' }],
+    ['expo-sqlite', { useSQLCipher: true }],
   ],
 });

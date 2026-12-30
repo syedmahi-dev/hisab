@@ -4,9 +4,10 @@ import { View } from 'react-native';
 import type { StatusNotice } from '../components/StatusIsland';
 import { clock, fullDay, money, readable, shortDay } from '../format';
 import type { Classifier } from '../classifier';
+import { useT } from '../i18n';
 import { type CustomCategory, Icon, resolveCategory } from '../icons';
 import { EntryTile, titleOf } from '../lists';
-import { type Entry, KIND_NAMES } from '../parser';
+import { type AccountBalance, type Entry, KIND_NAMES } from '../parser';
 import { iconTone, useColors, WALLET_NAMES } from '../theme';
 import { Button, Fact, Money, Panel, Sheet, T, Tap, Toggle, WalletMark } from '../ui';
 
@@ -15,6 +16,9 @@ type Props = {
   customCategories: CustomCategory[];
   classifier?: Classifier;
   loanTag?: string;
+  accounts?: AccountBalance[];
+  accountLabels?: Record<string, string>;
+  onSelectAccount?: (accountKey: string | null) => void;
   onOpenLoans?: () => void;
   onClassify: () => void;
   onToggleExcluded: (excluded: boolean) => void;
@@ -29,6 +33,9 @@ export function EntryDetails({
   customCategories,
   classifier,
   loanTag,
+  accounts = [],
+  accountLabels = {},
+  onSelectAccount,
   onOpenLoans,
   onClassify,
   onToggleExcluded,
@@ -38,9 +45,18 @@ export function EntryDetails({
   onClose,
 }: Props) {
   const c = useColors();
+  const str = useT();
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
+  const [pickingAccount, setPickingAccount] = useState(false);
   const category = resolveCategory(entry, customCategories, classifier);
+  const walletAccounts = accounts.filter((a) => a.wallet === entry.wallet);
+  const accountLabelOf = (key?: string | null) => {
+    if (!key) return walletAccounts.length > 1 ? str.unlinkedAccount : WALLET_NAMES[entry.wallet];
+    if (accountLabels[key]) return accountLabels[key];
+    return walletAccounts.find((a) => a.key === key)?.label ?? entry.bankName ?? WALLET_NAMES[entry.wallet];
+  };
+  const showAccountPicker = Boolean(onSelectAccount) && (walletAccounts.length > 1 || (!entry.accountKey && walletAccounts.length >= 1));
   const why =
     entry.returnedAt !== null
       ? `This money came back on ${shortDay(entry.returnedAt)}, so it is not counted.`
@@ -133,9 +149,57 @@ export function EntryDetails({
           </T>
         </Fact>
         <Fact grow label="Wallet">
-          <WalletMark wallet={entry.wallet} />
-          <T right>{WALLET_NAMES[entry.wallet]}</T>
+          {showAccountPicker ? (
+            <Tap
+              label="Change account"
+              onPress={() => setPickingAccount((p) => !p)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, flexShrink: 1 }}
+            >
+              <WalletMark wallet={entry.wallet} />
+              <T right color={!entry.accountKey && walletAccounts.length > 1 ? c.warning : c.ink} lines={1}>
+                {accountLabelOf(entry.accountKey)}
+              </T>
+              <Icon name="down" size={14} color={c.soft} />
+            </Tap>
+          ) : (
+            <>
+              <WalletMark wallet={entry.wallet} />
+              <T right>{accountLabelOf(entry.accountKey)}</T>
+            </>
+          )}
         </Fact>
+        {pickingAccount && showAccountPicker && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingBottom: 10 }}>
+            {walletAccounts.map((a) => {
+              const selected = entry.accountKey === a.key;
+              return (
+                <Tap
+                  key={a.key}
+                  label={accountLabels[a.key] || a.label}
+                  selected={selected}
+                  onPress={() => {
+                    onSelectAccount?.(a.key);
+                    setPickingAccount(false);
+                    onNotify?.({ kind: 'success', title: accountLabels[a.key] || a.label });
+                  }}
+                  style={{
+                    minHeight: 36,
+                    justifyContent: 'center',
+                    paddingHorizontal: 12,
+                    borderRadius: 99,
+                    borderWidth: 1,
+                    borderColor: selected ? c.button : c.edge,
+                    backgroundColor: selected ? c.button : c.fill,
+                  }}
+                >
+                  <T size={13} medium={selected} color={selected ? c.onButton : c.ink}>
+                    {accountLabels[a.key] || a.label}
+                  </T>
+                </Tap>
+              );
+            })}
+          </View>
+        )}
         <Fact grow label="Date">
           <T right>{fullDay(entry.time)}</T>
         </Fact>
@@ -177,13 +241,13 @@ export function EntryDetails({
       {entry.returnedAt === null && (
         <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <T size={14.5}>Exclude from totals</T>
+            <T size={14.5}>{str.ownTransferTitle}</T>
             <T size={12.5} soft>
-              For self-transfers or pass-through money.
+              {str.ownTransferDesc}
             </T>
           </View>
           <Toggle
-            label="Exclude from totals"
+            label={str.ownTransferTitle}
             value={entry.excluded}
             onChange={(next) => {
               onToggleExcluded(next);

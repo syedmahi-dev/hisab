@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PromptItem, QuickAction } from '../context';
 import { clock, dayTitle, money, readable } from '../format';
 import { Icon } from '../icons';
-import { useColors } from '../theme';
+import { useColors, WALLET_NAMES } from '../theme';
 import { T, Tap, WalletMark } from '../ui';
 import { LockGlyph } from './LockGlyph';
 
@@ -298,17 +298,21 @@ export function StatusIsland({
   const compactTitle = prompt
     ? prompt.type === 'classify'
       ? `${readable(prompt.entry.name)} · ${money(prompt.entry.amount)}`
-      : prompt.type === 'settle'
-        ? `${prompt.loan.kind === 'lent' ? 'Pabo match' : 'Dibo match'} · ${money(prompt.remaining)}`
-        : `${prompt.loan.kind === 'lent' ? 'Pabo due' : 'Dibo due'} · ${readable(prompt.loan.personName)}`
+      : prompt.type === 'addPing'
+        ? `${WALLET_NAMES[prompt.ping.wallet]} ${prompt.ping.name} · ${clock(prompt.ping.time)}`
+        : prompt.type === 'settle'
+          ? `${prompt.loan.kind === 'lent' ? 'Pabo match' : 'Dibo match'} · ${money(prompt.remaining)}`
+          : `${prompt.loan.kind === 'lent' ? 'Pabo due' : 'Dibo due'} · ${readable(prompt.loan.personName)}`
     : '';
 
   const compactSubtitle = prompt
     ? prompt.type === 'classify'
       ? prompt.subtitle
-      : prompt.type === 'settle'
-        ? `${readable(prompt.entry.name)} · Tap to review`
-        : `${money(prompt.remaining)}${prompt.overdueDays > 0 ? ` · ${prompt.overdueDays}d late` : ' · Due today'}`
+      : prompt.type === 'addPing'
+        ? 'No SMS received · Tap to add amount'
+        : prompt.type === 'settle'
+          ? `${readable(prompt.entry.name)} · Tap to review`
+          : `${money(prompt.remaining)}${prompt.overdueDays > 0 ? ` · ${prompt.overdueDays}d late` : ' · Due today'}`
     : '';
 
   return (
@@ -397,6 +401,7 @@ export function StatusIsland({
             {notice.action && (
               <Tap
                 label={notice.action.label}
+                hitSlop={6}
                 onPress={() => {
                   const fn = notice.action?.onPress;
                   clearTimer();
@@ -404,8 +409,8 @@ export function StatusIsland({
                   fn?.();
                 }}
                 style={{
-                  minHeight: 30,
-                  paddingHorizontal: 12,
+                  minHeight: 32,
+                  paddingHorizontal: 13,
                   borderRadius: 999,
                   backgroundColor: notice.action.primary ? '#F5F5F7' : 'rgba(255,255,255,0.16)',
                   alignItems: 'center',
@@ -458,6 +463,8 @@ export function StatusIsland({
             >
               {prompt.type === 'classify' ? (
                 <WalletMark wallet={prompt.entry.wallet} size={10} />
+              ) : prompt.type === 'addPing' ? (
+                <WalletMark wallet={prompt.ping.wallet} size={10} />
               ) : (
                 <Icon
                   name={prompt.type === 'due' ? 'tocheck' : 'loan'}
@@ -542,6 +549,8 @@ export function StatusIsland({
               >
                 {prompt.type === 'classify' ? (
                   <WalletMark wallet={prompt.entry.wallet} size={11} />
+                ) : prompt.type === 'addPing' ? (
+                  <WalletMark wallet={prompt.ping.wallet} size={11} />
                 ) : (
                   <Icon
                     name={prompt.type === 'due' ? 'tocheck' : 'loan'}
@@ -562,12 +571,62 @@ export function StatusIsland({
                     </T>
                   </>
                 )}
+                {prompt.type === 'addPing' && (
+                  <>
+                    <T size={14} medium color={fg} lines={1}>
+                      {`${WALLET_NAMES[prompt.ping.wallet]} ${prompt.ping.name} · ${clock(prompt.ping.time)}`}
+                    </T>
+                    <T size={12} color={subFg} lines={1}>
+                      {`${dayTitle(prompt.ping.time)} · Push sent without amount`}
+                    </T>
+                  </>
+                )}
                 {prompt.type === 'settle' && (
                   <T size={13.5} medium color={fg} lines={2}>
                     {`${readable(prompt.entry.name)} ${prompt.entry.direction === 'in' ? 'sent' : 'paid'} ${money(prompt.entry.amount)} — Mark ${money(prompt.remaining)} ${prompt.loan.kind === 'lent' ? 'Pabo returned' : 'Dibo repaid'}?`}
                   </T>
                 )}
-                {prompt.type === 'due' && (
+                {prompt.type === 'addPing' && (
+                <>
+                  <Tap
+                    label="Add amount"
+                    onPress={() => {
+                      onExpandedChange?.(false);
+                      onPromptMore?.(prompt);
+                    }}
+                    style={{
+                      minHeight: 38,
+                      justifyContent: 'center',
+                      paddingHorizontal: 16,
+                      borderRadius: 999,
+                      backgroundColor: '#F5F5F7',
+                    }}
+                  >
+                    <T size={12.5} medium color="#0E1016">
+                      Add amount
+                    </T>
+                  </Tap>
+                  <Tap
+                    label="Dismiss"
+                    onPress={dismissPromptAnimated}
+                    style={{
+                      minHeight: 38,
+                      justifyContent: 'center',
+                      paddingHorizontal: 14,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: chipBorder,
+                      backgroundColor: chipBg,
+                    }}
+                  >
+                    <T size={12.5} color={subFg}>
+                      Dismiss
+                    </T>
+                  </Tap>
+                </>
+              )}
+
+              {prompt.type === 'due' && (
                   <>
                     <T size={14} medium color={fg} lines={1}>
                       {`${prompt.loan.kind === 'lent' ? 'Pabo due' : 'Dibo due'} · ${readable(prompt.loan.personName)}`}
@@ -596,12 +655,13 @@ export function StatusIsland({
                 )}
                 <Tap
                   label="Collapse"
+                  hitSlop={10}
                   onPress={() => onExpandedChange?.(false)}
                   style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 14,
-                    backgroundColor: 'rgba(255,255,255,0.09)',
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: 'rgba(255,255,255,0.10)',
                     alignItems: 'center',
                     justifyContent: 'center',
                     transform: [{ rotate: '180deg' }],
@@ -611,12 +671,13 @@ export function StatusIsland({
                 </Tap>
                 <Tap
                   label="Dismiss"
+                  hitSlop={10}
                   onPress={dismissPromptAnimated}
                   style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 14,
-                    backgroundColor: 'rgba(255,255,255,0.09)',
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: 'rgba(255,255,255,0.10)',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
@@ -637,9 +698,9 @@ export function StatusIsland({
                       onPromptAction?.(prompt, action);
                     }}
                     style={{
-                      minHeight: 34,
+                      minHeight: 38,
                       justifyContent: 'center',
-                      paddingHorizontal: 13,
+                      paddingHorizontal: 14,
                       borderRadius: 999,
                       borderWidth: 1,
                       borderColor: chipBorder,
@@ -660,9 +721,9 @@ export function StatusIsland({
                     onPromptMore?.(prompt);
                   }}
                   style={{
-                    minHeight: 34,
+                    minHeight: 38,
                     justifyContent: 'center',
-                    paddingHorizontal: 13,
+                    paddingHorizontal: 14,
                     borderRadius: 999,
                     borderWidth: 1,
                     borderColor: chipBorder,
@@ -686,9 +747,9 @@ export function StatusIsland({
                         onPromptAction?.(prompt, action);
                       }}
                       style={{
-                        minHeight: 34,
+                        minHeight: 38,
                         justifyContent: 'center',
-                        paddingHorizontal: 14,
+                        paddingHorizontal: 16,
                         borderRadius: 999,
                         backgroundColor: '#F5F5F7',
                       }}
@@ -705,9 +766,9 @@ export function StatusIsland({
                       onOpenLoans?.(prompt.loan.id);
                     }}
                     style={{
-                      minHeight: 34,
+                      minHeight: 38,
                       justifyContent: 'center',
-                      paddingHorizontal: 13,
+                      paddingHorizontal: 14,
                       borderRadius: 999,
                       borderWidth: 1,
                       borderColor: chipBorder,
@@ -738,6 +799,46 @@ export function StatusIsland({
                 </>
               )}
 
+              {prompt.type === 'addPing' && (
+                <>
+                  <Tap
+                    label="Add amount"
+                    onPress={() => {
+                      onExpandedChange?.(false);
+                      onPromptMore?.(prompt);
+                    }}
+                    style={{
+                      minHeight: 38,
+                      justifyContent: 'center',
+                      paddingHorizontal: 16,
+                      borderRadius: 999,
+                      backgroundColor: '#F5F5F7',
+                    }}
+                  >
+                    <T size={12.5} medium color="#0E1016">
+                      Add amount
+                    </T>
+                  </Tap>
+                  <Tap
+                    label="Dismiss"
+                    onPress={dismissPromptAnimated}
+                    style={{
+                      minHeight: 38,
+                      justifyContent: 'center',
+                      paddingHorizontal: 14,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: chipBorder,
+                      backgroundColor: chipBg,
+                    }}
+                  >
+                    <T size={12.5} color={subFg}>
+                      Dismiss
+                    </T>
+                  </Tap>
+                </>
+              )}
+
               {prompt.type === 'due' && (
                 <>
                   <Tap
@@ -747,9 +848,9 @@ export function StatusIsland({
                       onOpenLoans?.(prompt.loan.id);
                     }}
                     style={{
-                      minHeight: 34,
+                      minHeight: 38,
                       justifyContent: 'center',
-                      paddingHorizontal: 14,
+                      paddingHorizontal: 16,
                       borderRadius: 999,
                       backgroundColor: '#F5F5F7',
                     }}
@@ -762,9 +863,9 @@ export function StatusIsland({
                     label="Snooze until tomorrow"
                     onPress={dismissPromptAnimated}
                     style={{
-                      minHeight: 34,
+                      minHeight: 38,
                       justifyContent: 'center',
-                      paddingHorizontal: 13,
+                      paddingHorizontal: 14,
                       borderRadius: 999,
                       borderWidth: 1,
                       borderColor: chipBorder,

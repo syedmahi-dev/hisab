@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
-import SmsReader from '../modules/sms-reader';
+import SmsReader, { type AccessibilityStatus } from '../modules/sms-reader';
 import { createBackupJson, entriesToCsv, parseBackupJson } from './backup';
 import { type ClassifierSample, type KindSample, trainClassifier, trainKindClassifier } from './classifier';
 import {
@@ -16,18 +16,20 @@ import {
 import * as db from './db';
 import { type CustomCategory, type IconName, resolveCategory } from './icons';
 import { hashPin, makeSalt, verifyPin as checkPin } from './lock';
-import { build, type Entry, type EntryOverride, type Kind, type Manual, type Rule, SENDER_NAMES } from './parser';
+import { build, type Direction, type Entry, type EntryOverride, type Kind, type Manual, type Rule, SENDER_NAMES, type Wallet } from './parser';
 
 const DAY = 86400000;
 const READ_SMS = PermissionsAndroid.PERMISSIONS.READ_SMS;
 
 export type Phase = 'starting' | 'welcome' | 'blocked' | 'reading' | 'ready';
+export type AddPrefill = { wallet: Wallet; kind: Kind; direction: Direction; time: number; pingKey?: string };
 export type Open =
   | { sheet: 'entry'; id: string }
   | { sheet: 'classify'; id: string }
-  | { sheet: 'add'; edit?: Entry }
+  | { sheet: 'add'; edit?: Entry; prefill?: AddPrefill }
   | { sheet: 'loans'; focusId?: number }
-  | { sheet: 'months' | 'check' | 'contact' };
+  | { sheet: 'account'; key: string; defaultLabel: string }
+  | { sheet: 'months' | 'check' | 'contact' | 'consent' };
 export type UndoToken = {
   entryId: string;
   promptKey: string;
@@ -57,49 +59,57 @@ function loadSnapshot() {
   const entryOverrides: Record<string, EntryOverride> = {};
   for (const o of overridesList) entryOverrides[o.entryId] = o;
   const customCategories = db.getCustomCategories();
+  const accountLabels = db.getAccountLabels();
   const messages = db.getMessages();
   const manual = db.getManual();
   const firstPass = build(messages, manual, { rules, entryOverrides });
+  const mlEnabled = db.getSetting('ml_enabled') !== '0';
 
   const kindSamples: KindSample[] = [];
-  for (const e of firstPass.entries) {
-    const text = [e.name, e.rawName, e.note].filter(Boolean).join(' ');
-    if (!text) continue;
-    const ov = entryOverrides[e.id];
-    const rule = rules[e.rawName.toLowerCase()];
-    if (e.kind !== e.rawKind && (ov?.kind || rule?.kind)) {
-      kindSamples.push({ text, fromKind: e.rawKind, toKind: e.kind, weight: 4 });
-    } else {
-      kindSamples.push({ text, fromKind: e.rawKind, toKind: e.rawKind, weight: 1 });
+  if (mlEnabled) {
+    for (const e of firstPass.entries) {
+      const text = [e.name, e.rawName, e.note].filter(Boolean).join(' ');
+      if (!text) continue;
+      const ov = entryOverrides[e.id];
+      const rule = rules[e.rawName.toLowerCase()];
+      if (e.kind !== e.rawKind && (ov?.kind || rule?.kind)) {
+        kindSamples.push({ text, fromKind: e.rawKind, toKind: e.kind, weight: 5 });
+      } else {
+        kindSamples.push({ text, fromKind: e.rawKind, toKind: e.rawKind, weight: 1 });
+      }
+    }
+    for (const r of rulesList) {
+      if (!r.kind) continue;
+      const text = [r.match, r.label, r.note].filter(Boolean).join(' ');
+      if (!text) continue;
+      const matchEntry = firstPass.entries.find((e) => e.rawName.toLowerCase() === r.match);
+      if (matchEntry && matchEntry.rawKind !== r.kind) {
+        kindSamples.push({ text, fromKind: matchEntry.rawKind, toKind: r.kind, weight: 6 });
+      }
     }
   }
-  for (const r of rulesList) {
-    if (!r.kind) continue;
-    const text = [r.match, r.label, r.note].filter(Boolean).join(' ');
-    if (!text) continue;
-    const matchEntry = firstPass.entries.find((e) => e.rawName.toLowerCase() === r.match);
-    if (matchEntry && matchEntry.rawKind !== r.kind) {
-      kindSamples.push({ text, fromKind: matchEntry.rawKind, toKind: r.kind, weight: 5 });
-    }
-  }
-  const kindClassifier = trainKindClassifier(kindSamples);
+  const kindClassifier = mlEnabled
+    ? trainKindClassifier(kindSamples)
+    : { predictKind: () => null, taughtCount: 0 };
   const built =
     kindClassifier.taughtCount > 0
       ? build(messages, manual, { rules, entryOverrides, kindClassifier })
       : firstPass;
 
   const userSamples: ClassifierSample[] = [];
-  for (const r of rulesList) {
-    if (!r.category) continue;
-    const text = [r.match, r.label, r.note].filter(Boolean).join(' ');
-    if (text) userSamples.push({ text, category: r.category, weight: 4 });
+  if (mlEnabled) {
+    for (const r of rulesList) {
+      if (!r.category) continue;
+      const text = [r.match, r.label, r.note].filter(Boolean).join(' ');
+      if (text) userSamples.push({ text, category: r.category, weight: 6 });
+    }
+    for (const e of built.entries) {
+      if (!e.category) continue;
+      const text = [e.name, e.rawName, e.note].filter(Boolean).join(' ');
+      if (text) userSamples.push({ text, category: e.category, weight: 2 });
+    }
   }
-  for (const e of built.entries) {
-    if (!e.category) continue;
-    const text = [e.name, e.rawName, e.note].filter(Boolean).join(' ');
-    if (text) userSamples.push({ text, category: e.category, weight: 2 });
-  }
-  const classifier = trainClassifier(userSamples);
+  const classifier = mlEnabled ? trainClassifier(userSamples) : { predict: () => null };
   const loans = db.getLoans();
   const dismissed = new Set(db.getPromptDismissals());
   const loanSummary = summarizeLoans(loans, Date.now());
@@ -110,6 +120,7 @@ function loadSnapshot() {
     entryOverrides,
     loans,
     dismissed,
+    pushPings: built.pushPings,
     predictCategory: (text) => classifier.predict(text),
   });
   return {
@@ -117,6 +128,7 @@ function loadSnapshot() {
     rules,
     entryOverrides,
     customCategories,
+    accountLabels,
     classifier,
     kindClassifier,
     loans,
@@ -132,10 +144,20 @@ export function useHisab(options?: HisabOptions) {
   const [allowed, setAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
   const [notifConnected, setNotifConnected] = useState(true);
+  const [accessEnabled, setAccessEnabled] = useState(false);
+  const [accessStatus, setAccessStatus] = useState<AccessibilityStatus>({
+    enabled: false,
+    connected: false,
+    lastOutcome: '',
+    lastApp: '',
+    lastCapturedAt: 0,
+  });
+  const [accessBannerDismissed, setAccessBannerDismissed] = useState(() => db.getSetting('access_dismissed') === '1');
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => db.getSetting('notif_dismissed') === '1');
   const [promptPosition, setPromptPositionState] = useState<PromptPosition>(() =>
     db.getSetting('prompt_position') === 'bottom' ? 'bottom' : 'top',
   );
+  const [mlEnabled, setMlEnabledState] = useState(() => db.getSetting('ml_enabled') !== '0');
   const [monthlyBudget, setMonthlyBudgetState] = useState(() => {
     const raw = Number(db.getSetting('monthly_budget') ?? '0');
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
@@ -198,9 +220,10 @@ export function useHisab(options?: HisabOptions) {
         }
         if (canSms) {
           const firstTime = !wasStarted;
+          const needSubBackfill = wasStarted && db.getSetting('sub_id_backfilled') !== '1';
           const newest = db.newestTime();
           if (firstTime) setPhase('reading');
-          const list = await SmsReader.read(SENDER_NAMES, newest ? newest - DAY : 0);
+          const list = await SmsReader.read(SENDER_NAMES, firstTime || needSubBackfill ? 0 : newest ? newest - DAY : 0);
           for (let i = 0; i < list.length; i += 200) {
             db.saveMessages(list.slice(i, i + 200));
             if (firstTime) {
@@ -209,6 +232,7 @@ export function useHisab(options?: HisabOptions) {
             }
           }
           db.setSetting('started', '1');
+          db.setSetting('sub_id_backfilled', '1');
         }
         const prev = knownEntriesRef.current;
         const next = refresh();
@@ -248,6 +272,14 @@ export function useHisab(options?: HisabOptions) {
     }
     const ok = await PermissionsAndroid.check(READ_SMS);
     const notifOk = SmsReader?.isNotificationAccessEnabled() ?? false;
+    const accStatus: AccessibilityStatus = SmsReader?.getAccessibilityStatus?.() ?? {
+      enabled: SmsReader?.isAccessibilityEnabled() ?? false,
+      connected: false,
+      lastOutcome: '',
+      lastApp: '',
+      lastCapturedAt: 0,
+    };
+    const accOk = accStatus.enabled;
     let connected = notifOk ? (SmsReader?.isNotificationListenerConnected() ?? false) : false;
     if (notifOk && !connected && SmsReader) {
       SmsReader.requestNotificationRebind();
@@ -257,7 +289,9 @@ export function useHisab(options?: HisabOptions) {
     setAllowed(ok);
     setNotifAllowed(notifOk);
     setNotifConnected(connected);
-    if (ok || notifOk) return sync({ sms: ok, notif: notifOk });
+    setAccessEnabled(accOk);
+    setAccessStatus(accStatus);
+    if (ok || notifOk || accOk) return sync({ sms: ok, notif: notifOk || accOk });
     setPhase((now) => (now === 'blocked' ? now : started ? 'ready' : 'welcome'));
     return 0;
   }, [canRead, sync]);
@@ -281,14 +315,14 @@ export function useHisab(options?: HisabOptions) {
     return () => sub.remove();
   }, [check]);
 
-  // Adds a new SMS or wallet notification at once while the app is open.
+  // Adds a new SMS, wallet notification, or receipt-screen capture at once while the app is open.
   useEffect(() => {
-    if ((!allowed && !notifAllowed) || !SmsReader) return;
+    if ((!allowed && !notifAllowed && !accessEnabled) || !SmsReader) return;
     const sub = SmsReader.addListener('onSms', () => {
-      sync({ sms: allowed, notif: notifAllowed });
+      sync({ sms: allowed, notif: notifAllowed || accessEnabled });
     });
     return () => sub.remove();
-  }, [allowed, notifAllowed, sync]);
+  }, [allowed, notifAllowed, accessEnabled, sync]);
 
   const pullRefresh = useCallback(async (): Promise<number> => {
     setRefreshing(true);
@@ -307,11 +341,21 @@ export function useHisab(options?: HisabOptions) {
     allowed,
     notifAllowed,
     notifConnected,
+    accessEnabled,
+    accessStatus,
+    accessBannerDismissed,
     notifBannerDismissed,
+    dbEncrypted: db.isDatabaseEncrypted(),
     promptPosition,
     setPromptPosition: (next: PromptPosition) => {
       db.setSetting('prompt_position', next);
       setPromptPositionState(next);
+    },
+    mlEnabled,
+    setMlEnabled: (on: boolean) => {
+      db.setSetting('ml_enabled', on ? '1' : '0');
+      setMlEnabledState(on);
+      refresh();
     },
     monthlyBudget,
     setMonthlyBudget: (paisa: number) => {
@@ -385,6 +429,11 @@ export function useHisab(options?: HisabOptions) {
       db.setSetting('notif_dismissed', '1');
       setNotifBannerDismissed(true);
     },
+    dismissAccessBanner: () => {
+      db.setSetting('access_dismissed', '1');
+      setAccessBannerDismissed(true);
+    },
+    openAccessibilitySettings: () => SmsReader?.openAccessibilitySettings(),
     deleteRule: (match: string) => {
       db.deleteRule(match);
       refresh();
@@ -551,7 +600,25 @@ export function useHisab(options?: HisabOptions) {
         prev?.note ?? null,
         excluded ? 1 : null,
         prev?.kind ?? null,
+        prev?.accountKey ?? null,
       );
+      refresh();
+    },
+    setEntryAccount: (entryId: string, accountKey: string | null) => {
+      const prev = db.getEntryOverrides().find((o) => o.entryId === entryId);
+      db.saveEntryOverride(
+        entryId,
+        prev?.category ?? null,
+        prev?.label ?? null,
+        prev?.note ?? null,
+        prev?.excluded ?? null,
+        prev?.kind ?? null,
+        accountKey || null,
+      );
+      refresh();
+    },
+    setAccountLabel: (accountKey: string, label: string) => {
+      db.saveAccountLabel(accountKey, label);
       refresh();
     },
     classify: ({

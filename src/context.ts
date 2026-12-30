@@ -1,6 +1,6 @@
 // Pure TypeScript context prompt & Pabo/Dibo (lend/borrow) engine.
 // Zero React Native imports so node --test verifies all rules directly.
-import type { Entry, EntryOverride, Kind, Rule } from './parser';
+import type { Entry, EntryOverride, Kind, MissingPing, Rule } from './parser';
 
 export type LoanKind = 'lent' | 'borrowed';
 
@@ -36,6 +36,7 @@ export type PromptReason = 'send' | 'receive' | 'gateway' | 'shop' | 'cashout';
 
 export type PromptItem =
   | { type: 'settle'; key: string; entry: Entry; loan: Loan; remaining: number; actions: QuickAction[] }
+  | { type: 'addPing'; key: string; ping: MissingPing }
   | { type: 'classify'; key: string; entry: Entry; reason: PromptReason; subtitle: string; actions: QuickAction[] }
   | { type: 'due'; key: string; loan: Loan; remaining: number; overdueDays: number };
 
@@ -160,6 +161,7 @@ export type PromptContext = {
   entryOverrides: Record<string, EntryOverride>;
   loans: Loan[];
   dismissed: Set<string>;
+  pushPings?: MissingPing[];
   predictCategory?: (text: string) => { category: string; confidence: number } | null;
 };
 
@@ -245,8 +247,16 @@ export function summarizeLoans(loans: Loan[], now: number = Date.now()) {
 export function getPromptQueue(entries: Entry[], ctx: PromptContext): PromptItem[] {
   const openLoans = ctx.loans.filter((l) => l.settled === 0 && l.settledAmount < l.amount);
   const settleItems: PromptItem[] = [];
+  const pingItems: PromptItem[] = [];
   const classifyItems: PromptItem[] = [];
   const dueItems: PromptItem[] = [];
+
+  for (const ping of ctx.pushPings ?? []) {
+    if (ping.time > ctx.now + 5 * 60000 || ctx.now - ping.time > RECENT_WINDOW) continue;
+    const key = `ping:${ping.id}`;
+    if (ctx.dismissed.has(key)) continue;
+    pingItems.push({ type: 'addPing', key, ping });
+  }
 
   for (const entry of entries) {
     if (entry.manual !== null || entry.returnedAt !== null || entry.maybeTwice || entry.excluded) continue;
@@ -318,7 +328,7 @@ export function getPromptQueue(entries: Entry[], ctx: PromptContext): PromptItem
     });
   }
 
-  return [...settleItems, ...classifyItems, ...dueItems];
+  return [...settleItems, ...pingItems, ...classifyItems, ...dueItems];
 }
 
 export function buildLoanTags(loans: Loan[]): Record<string, string> {

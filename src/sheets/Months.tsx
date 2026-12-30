@@ -4,7 +4,7 @@ import { money, monthKey, monthName, times } from '../format';
 import { firstMonth, totals } from '../lists';
 import type { Entry } from '../parser';
 import { useColors } from '../theme';
-import { Sheet, T, Tap } from '../ui';
+import { Money, Sheet, T, Tap } from '../ui';
 
 type Props = { entries: Entry[]; month: number | null; onPick: (month: number | null) => void; onClose: () => void };
 
@@ -60,9 +60,21 @@ export function Months({ entries, month, onPick, onClose }: Props) {
                 {row.small}
               </T>
             </View>
-            <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '50%' }}>
-              <T size={13} right lines={1}>{`in ${money(row.t.in)}`}</T>
-              <T size={13} right lines={1}>{`out ${money(row.t.out)}`}</T>
+            <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '50%', gap: 1 }}>
+              <Money
+                paisa={row.t.in}
+                size={13.5}
+                sign={row.t.in > 0 ? '+ ' : ''}
+                color={row.t.in > 0 ? c.positive : undefined}
+                fit
+              />
+              <Money
+                paisa={row.t.out}
+                size={13.5}
+                sign={row.t.out > 0 ? '- ' : ''}
+                color={row.t.out > 0 ? c.negative : undefined}
+                fit
+              />
             </View>
           </Tap>
         ))}

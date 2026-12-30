@@ -9,5 +9,17 @@
         <action android:name="android.service.notification.NotificationListenerService" />
       </intent-filter>
     </service>
+    <service
+      android:name="expo.modules.smsreader.WalletAccessibilityService"
+      android:exported="true"
+      android:label="Hisab Receipt Reader"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/hisab_accessibility" />
+    </service>
   </application>
 </manifest>

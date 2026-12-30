@@ -9,12 +9,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Captures incoming push notifications from bKash, Nagad, Rocket, and BD bank apps offline.
-// Stores only wallet notifications in a local SharedPreferences queue until the JS layer drains them.
+// Stores only wallet notifications in a Keystore AES-256-GCM encrypted queue until drained.
 class WalletNotificationListener : NotificationListenerService() {
   override fun onListenerConnected() {
     super.onListenerConnected()
     isConnected = true
-    // Pick up any active wallet notifications already sitting in the shade when rebinding.
     var addedAny = false
     try {
       activeNotifications?.forEach { sbn ->
@@ -42,7 +41,7 @@ class WalletNotificationListener : NotificationListenerService() {
 
   private fun enqueue(sbn: StatusBarNotification?): Boolean {
     val pkg = sbn?.packageName ?: return false
-    val sender = PACKAGES[pkg] ?: return false
+    val sender = WalletAccessibilityService.PACKAGES[pkg] ?: return false
     val notification = sbn.notification ?: return false
     if ((notification.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT)) != 0) return false
     val extras = notification.extras ?: return false
@@ -55,6 +54,16 @@ class WalletNotificationListener : NotificationListenerService() {
     val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
       ?.mapNotNull { it?.toString()?.trim()?.takeIf { line -> line.isNotEmpty() } }
       .orEmpty()
+    val messagingTexts = try {
+      @Suppress("DEPRECATION")
+      extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        ?.mapNotNull { item ->
+          (item as? android.os.Bundle)?.getCharSequence("text")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        .orEmpty()
+    } catch (_: Exception) {
+      emptyList()
+    }
     val ticker = notification.tickerText?.toString()?.trim().orEmpty()
 
     val parts = LinkedHashSet<String>()
@@ -73,71 +82,29 @@ class WalletNotificationListener : NotificationListenerService() {
         parts.add(line)
       }
     }
-    if (parts.isEmpty() && subText.isNotEmpty()) parts.add(subText)
-    if (parts.isEmpty() && ticker.isNotEmpty()) parts.add(ticker)
+    for (msg in messagingTexts) {
+      if (parts.none { it.contains(msg, ignoreCase = true) }) {
+        parts.add(msg)
+      }
+    }
+    if (subText.isNotEmpty() && parts.none { it.contains(subText, ignoreCase = true) }) {
+      parts.add(subText)
+    }
+    if (ticker.isNotEmpty() && parts.none { it.contains(ticker, ignoreCase = true) }) {
+      parts.add(ticker)
+    }
 
     val body = parts.joinToString("\n").trim()
     if (body.isEmpty()) return false
-
-    val postTime = sbn.postTime
-    synchronized(lock) {
-      val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-      val arr = try {
-        JSONArray(prefs.getString(KEY, "[]"))
-      } catch (_: Exception) {
-        JSONArray()
-      }
-      // Deduplicate against recent entries so activeNotifications rescans never queue twice.
-      val startIdx = (arr.length() - 25).coerceAtLeast(0)
-      for (i in startIdx until arr.length()) {
-        val prev = arr.optJSONObject(i) ?: continue
-        if (
-          prev.optString("sender") == sender &&
-          prev.optString("body") == body &&
-          kotlin.math.abs(postTime - prev.optLong("time")) <= 5000L
-        ) {
-          return false
-        }
-      }
-      arr.put(
-        JSONObject()
-          .put("sender", sender)
-          .put("time", postTime)
-          .put("body", body)
-      )
-      val trimmed = if (arr.length() > MAX_ITEMS) {
-        JSONArray().also { next ->
-          for (i in arr.length() - MAX_ITEMS until arr.length()) {
-            next.put(arr.get(i))
-          }
-        }
-      } else {
-        arr
-      }
-      prefs.edit().putString(KEY, trimmed.toString()).apply()
-    }
-    return true
+    return saveToQueue(applicationContext, sender, body, sbn.postTime)
   }
 
   companion object {
     private const val PREFS = "hisab_notif_queue"
-    private const val KEY = "items"
+    private const val KEY_ENC = "items_enc_v1"
+    private const val KEY_LEGACY = "items"
     private const val MAX_ITEMS = 500
     private val lock = Any()
-    private val PACKAGES = mapOf(
-      "com.bKash.customerapp" to "bKash",
-      "com.konasl.nagad" to "Nagad",
-      "com.dbbl.mbs.apps.main" to "Rocket",
-      "com.abbank.abdirect" to "AB BANK",
-      "com.ibbl.cellfin" to "IBBL",
-      "com.bracbank.astha" to "BRAC BANK",
-      "com.thecitybank.citytouch" to "CITY BANK",
-      "com.ebl.skybanking" to "EBL",
-      "com.dbbl.nexus.pay" to "DBBL",
-      "com.mtb.smartbanking" to "MTB",
-      "com.ucb.unet" to "UCB",
-      "com.primebank.myprime" to "PRIME BANK",
-    )
 
     @Volatile
     var isConnected: Boolean = false
@@ -153,17 +120,79 @@ class WalletNotificationListener : NotificationListenerService() {
       }
     }
 
+    fun enqueueExternal(context: Context, sender: String, body: String, postTime: Long) {
+      if (saveToQueue(context, sender, body, postTime)) {
+        onNewNotification?.invoke()
+      }
+    }
+
+    private fun readQueueLocked(prefs: android.content.SharedPreferences): JSONArray {
+      val enc = prefs.getString(KEY_ENC, null)
+      if (enc != null) {
+        val dec = CryptoBox.decrypt(enc)
+        if (dec != null) {
+          return try {
+            JSONArray(dec)
+          } catch (_: Exception) {
+            JSONArray()
+          }
+        }
+      }
+      // Seamless one-time read of legacy plaintext queue if present.
+      val legacy = prefs.getString(KEY_LEGACY, null)
+      if (legacy != null) {
+        return try {
+          JSONArray(legacy)
+        } catch (_: Exception) {
+          JSONArray()
+        }
+      }
+      return JSONArray()
+    }
+
+    private fun saveToQueue(context: Context, sender: String, body: String, postTime: Long): Boolean {
+      synchronized(lock) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = readQueueLocked(prefs)
+        val startIdx = (arr.length() - 25).coerceAtLeast(0)
+        for (i in startIdx until arr.length()) {
+          val prev = arr.optJSONObject(i) ?: continue
+          if (
+            prev.optString("sender") == sender &&
+            prev.optString("body") == body &&
+            kotlin.math.abs(postTime - prev.optLong("time")) <= 5000L
+          ) {
+            return false
+          }
+        }
+        arr.put(
+          JSONObject()
+            .put("sender", sender)
+            .put("time", postTime)
+            .put("body", body)
+        )
+        val trimmed = if (arr.length() > MAX_ITEMS) {
+          JSONArray().also { next ->
+            for (i in arr.length() - MAX_ITEMS until arr.length()) {
+              next.put(arr.get(i))
+            }
+          }
+        } else {
+          arr
+        }
+        prefs.edit()
+          .putString(KEY_ENC, CryptoBox.encrypt(trimmed.toString()))
+          .remove(KEY_LEGACY)
+          .commit()
+      }
+      return true
+    }
+
     fun drain(context: Context): List<Map<String, Any>> {
       val out = mutableListOf<Map<String, Any>>()
       synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY, null) ?: return out
-        val arr = try {
-          JSONArray(raw)
-        } catch (_: Exception) {
-          prefs.edit().remove(KEY).apply()
-          return out
-        }
+        val arr = readQueueLocked(prefs)
         for (i in 0 until arr.length()) {
           val obj = arr.optJSONObject(i) ?: continue
           val sender = obj.optString("sender")
@@ -179,7 +208,7 @@ class WalletNotificationListener : NotificationListenerService() {
             )
           }
         }
-        prefs.edit().remove(KEY).apply()
+        prefs.edit().remove(KEY_ENC).remove(KEY_LEGACY).commit()
       }
       return out
     }

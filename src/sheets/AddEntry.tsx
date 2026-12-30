@@ -1,13 +1,14 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Platform, ScrollView, Switch, TextInput, View } from 'react-native';
+import { Platform, ScrollView, TextInput, View } from 'react-native';
 import type { StatusNotice } from '../components/StatusIsland';
 import { clock, dayTitle, plain } from '../format';
 import { type CustomCategory, Icon, OUT_CATEGORIES } from '../icons';
 import { amountFrom, type Direction, type Entry, guessWallet, type Kind, KIND_NAMES, type Manual, readSms, type Wallet } from '../parser';
 import { useColors, WALLET_NAMES } from '../theme';
-import { Button, Chips, Fact, Panel, Sheet, T, Tap } from '../ui';
+import { Button, Chips, Fact, Panel, Sheet, T, Tap, Toggle } from '../ui';
+import type { AddPrefill } from '../useHisab';
 
 const KINDS: Record<Direction, readonly (readonly [Kind, string])[]> = {
   out: [
@@ -48,6 +49,7 @@ function askTime(value: number, onPick: (time: number) => void) {
 
 type Props = {
   edit?: Manual | null;
+  prefill?: AddPrefill | null;
   initialCategory?: string | null;
   customCategories: CustomCategory[];
   entries: Entry[];
@@ -56,16 +58,16 @@ type Props = {
   onClose: () => void;
 };
 
-export function AddEntry({ edit, initialCategory, customCategories, entries, onSave, onNotify, onClose }: Props) {
+export function AddEntry({ edit, prefill, initialCategory, customCategories, entries, onSave, onNotify, onClose }: Props) {
   const c = useColors();
-  const [direction, setDirection] = useState<Direction>(edit?.direction ?? 'out');
-  const [kind, setKind] = useState<Kind>(edit?.kind ?? 'payment');
+  const [direction, setDirection] = useState<Direction>(edit?.direction ?? prefill?.direction ?? 'out');
+  const [kind, setKind] = useState<Kind>(edit?.kind ?? prefill?.kind ?? 'payment');
   const [amount, setAmount] = useState(edit ? plain(edit.amount) : '');
   const [name, setName] = useState(edit?.name ?? '');
-  const [wallet, setWallet] = useState<Wallet>(edit?.wallet ?? 'cash');
+  const [wallet, setWallet] = useState<Wallet>(edit?.wallet ?? prefill?.wallet ?? 'cash');
   const [fee, setFee] = useState(edit?.fee ? plain(edit.fee) : '');
   const [note, setNote] = useState(edit?.note ?? '');
-  const [time, setTime] = useState(edit?.time ?? Date.now());
+  const [time, setTime] = useState(edit?.time ?? prefill?.time ?? Date.now());
   const [sms, setSms] = useState(edit?.sms ?? '');
   const hasRecentCashOut = entries.some((e) => e.kind === 'cashout' && Date.now() - e.time < 14 * 86400000);
   const [fromCashOut, setFromCashOut] = useState(edit ? edit.counted === 0 : hasRecentCashOut);
@@ -289,12 +291,11 @@ export function AddEntry({ edit, initialCategory, customCategories, entries, onS
           <View style={{ flex: 1 }}>
             <T size={14}>This cash came from a cash out, so do not count it twice</T>
           </View>
-          <Switch
-            accessibilityLabel="This cash came from a cash out"
+          <Toggle
+            label="This cash came from a cash out"
             value={fromCashOut}
-            onValueChange={setFromCashOut}
-            trackColor={{ true: c.button, false: c.faint }}
-            thumbColor={c.onButton}
+            onChange={setFromCashOut}
+            accent={c.button}
           />
         </Panel>
       )}

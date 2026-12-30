@@ -50,6 +50,7 @@ type TextProps = {
 
 export function T({ children, size = 15, medium, soft, color, lines, center, right }: TextProps) {
   const c = useColors();
+  const hasBangla = typeof children === 'string' && /[\u0980-\u09FF]/.test(children);
   return (
     <Text
       maxFontSizeMultiplier={1.6}
@@ -59,7 +60,7 @@ export function T({ children, size = 15, medium, soft, color, lines, center, rig
         fontFamily: medium ? 'Geist_500Medium' : 'Geist_400Regular',
         fontSize: size,
         lineHeight: Math.round(size * (size > 20 ? 1.15 : 1.38)),
-        letterSpacing: size > 20 ? -size * 0.03 : -size * 0.008,
+        letterSpacing: hasBangla ? 0 : size > 20 ? -size * 0.03 : -size * 0.008,
         textAlign: center ? 'center' : right ? 'right' : 'left',
       }}
     >
@@ -137,10 +138,11 @@ type TapProps = {
   label?: string;
   selected?: boolean;
   disabled?: boolean;
+  hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
   style?: StyleProp<ViewStyle>;
 };
 
-export function Tap({ children, onPress, label, selected, disabled, style }: TapProps) {
+export function Tap({ children, onPress, label, selected, disabled, hitSlop, style }: TapProps) {
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(1)).current;
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -159,6 +161,7 @@ export function Tap({ children, onPress, label, selected, disabled, style }: Tap
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
+      hitSlop={hitSlop}
       onPress={onPress}
       onPressIn={() => {
         if (!disabled) press(0.975, 0.78, 65);
@@ -689,6 +692,7 @@ export function Banner(props: {
   title: string;
   text: string;
   action: string;
+  badge?: string;
   tone?: 'warning' | 'info';
   onPress: () => void;
   onDismiss?: () => void;
@@ -701,27 +705,33 @@ export function Banner(props: {
         ? { fg: c.info, bg: c.infoSoft }
         : undefined;
   return (
-    <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 22 }}>
+    <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 24 }}>
       <View style={{ flexShrink: 0 }}>
-        <Tile size={38} tone={tileTone}>
+        <Tile size={40} tone={tileTone}>
           <Icon name={props.icon} size={19} color={tileTone?.fg ?? c.ink} />
         </Tile>
       </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T size={14} medium>
-          {props.title}
-        </T>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ flexShrink: 1 }}>
+            <T size={14} medium lines={1}>
+              {props.title}
+            </T>
+          </View>
+          {props.badge && <StatusPill label={props.badge} tone="muted" />}
+        </View>
         <T size={12.5} soft lines={2}>
           {props.text}
         </T>
       </View>
-      <View style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <View style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
         <Button small onPress={props.onPress}>
           {props.action}
         </Button>
         {props.onDismiss && (
           <Tap
             label={`Dismiss ${props.title}`}
+            hitSlop={8}
             onPress={props.onDismiss}
             style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
           >

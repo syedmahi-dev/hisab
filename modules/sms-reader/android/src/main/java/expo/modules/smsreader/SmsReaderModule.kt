@@ -10,15 +10,19 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-// Android only gives SMS to native code, so this one file has to be Kotlin.
-// It only reads. It never sends, changes or deletes a message.
+// Android only gives SMS, Notification Listener, Accessibility, and Keystore to native code.
+// Strictly read-only, zero network access, encrypted at rest.
 class SmsReaderModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
   private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
     override fun onChange(selfChange: Boolean) {
-      sendEvent("onSms", mapOf("changed" to true))
+      try {
+        sendEvent("onSms", mapOf("changed" to true))
+      } catch (_: Exception) {
+        // React context may be tearing down.
+      }
     }
   }
 
@@ -30,21 +34,49 @@ class SmsReaderModule : Module() {
     AsyncFunction("read") { senders: List<String>, after: Double ->
       val found = mutableListOf<Map<String, Any>>()
       val match = senders.joinToString(" OR ") { "address LIKE ?" }
-      context.contentResolver.query(
-        Telephony.Sms.Inbox.CONTENT_URI,
-        arrayOf("address", "date", "body"),
-        "date > ? AND ($match)",
-        arrayOf(after.toLong().toString()) + senders,
-        "date ASC"
-      )?.use { row ->
-        while (row.moveToNext()) {
-          found.add(
-            mapOf(
+      val withSubId = try {
+        context.contentResolver.query(
+          Telephony.Sms.Inbox.CONTENT_URI,
+          arrayOf("address", "date", "body", "sub_id"),
+          "date > ? AND ($match)",
+          arrayOf(after.toLong().toString()) + senders,
+          "date ASC"
+        )
+      } catch (_: Exception) {
+        null
+      }
+      if (withSubId != null) {
+        withSubId.use { row ->
+          while (row.moveToNext()) {
+            val item = mutableMapOf<String, Any>(
               "sender" to (row.getString(0) ?: ""),
               "time" to row.getLong(1).toDouble(),
               "body" to (row.getString(2) ?: "")
             )
-          )
+            if (!row.isNull(3)) {
+              val sid = row.getInt(3)
+              if (sid >= 0) item["subId"] = sid
+            }
+            found.add(item)
+          }
+        }
+      } else {
+        context.contentResolver.query(
+          Telephony.Sms.Inbox.CONTENT_URI,
+          arrayOf("address", "date", "body"),
+          "date > ? AND ($match)",
+          arrayOf(after.toLong().toString()) + senders,
+          "date ASC"
+        )?.use { row ->
+          while (row.moveToNext()) {
+            found.add(
+              mapOf(
+                "sender" to (row.getString(0) ?: ""),
+                "time" to row.getLong(1).toDouble(),
+                "body" to (row.getString(2) ?: "")
+              )
+            )
+          }
         }
       }
       return@AsyncFunction found
@@ -52,6 +84,18 @@ class SmsReaderModule : Module() {
 
     AsyncFunction("drainNotifications") {
       return@AsyncFunction WalletNotificationListener.drain(context)
+    }
+
+    Function("getDatabaseKey") {
+      return@Function CryptoBox.getDatabaseKey(context)
+    }
+
+    Function("isFileEncrypted") { path: String ->
+      return@Function CryptoBox.isFileEncrypted(path)
+    }
+
+    Function("replaceDatabaseFile") { srcPath: String, dstPath: String ->
+      return@Function CryptoBox.replaceDatabaseFile(srcPath, dstPath)
     }
 
     Function("isNotificationAccessEnabled") {
@@ -76,9 +120,38 @@ class SmsReaderModule : Module() {
       context.startActivity(intent)
     }
 
+    Function("isAccessibilityEnabled") {
+      val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+      return@Function enabled?.contains("${context.packageName}/") == true ||
+        enabled?.contains("WalletAccessibilityService") == true
+    }
+
+    Function("getAccessibilityStatus") {
+      val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+      val isEnabled = enabled?.contains("${context.packageName}/") == true ||
+        enabled?.contains("WalletAccessibilityService") == true
+      return@Function mapOf(
+        "enabled" to isEnabled,
+        "connected" to WalletAccessibilityService.isConnected,
+        "lastOutcome" to WalletAccessibilityService.lastOutcome,
+        "lastApp" to WalletAccessibilityService.lastApp,
+        "lastCapturedAt" to WalletAccessibilityService.lastCapturedAt.toDouble()
+      )
+    }
+
+    Function("openAccessibilitySettings") {
+      val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+    }
+
     OnStartObserving("onSms") {
       WalletNotificationListener.onNewNotification = {
-        sendEvent("onSms", mapOf("changed" to true))
+        try {
+          sendEvent("onSms", mapOf("changed" to true))
+        } catch (_: Exception) {
+          // React context may be tearing down when a background event arrives.
+        }
       }
       val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
       if (enabled?.contains(context.packageName) == true && !WalletNotificationListener.isConnected) {

@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Easing, ScrollView, View } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, ScrollView, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PromptItem, QuickAction } from '../context';
 import { clock, dayTitle, money, readable } from '../format';
 import { Icon } from '../icons';
-import { iconTone, useColors } from '../theme';
+import { iconTone, useColors, WALLET_NAMES } from '../theme';
 import { Glass, T, Tap, Tile, useLayout, WalletMark } from '../ui';
 
 type Props = {
@@ -18,6 +18,8 @@ type Props = {
   onUndo: () => void;
 };
 
+// Bottom-docked frosted glass card for one-handed thumb reach.
+// Matches StatusIsland's spacing, spring physics, swipe-to-dismiss, and 44pt hit targets.
 export function QuickClassifyToast({
   item,
   queueCount,
@@ -32,50 +34,98 @@ export function QuickClassifyToast({
   const { left, right, bottom } = useSafeAreaInsets();
   const { tablet, dockMax } = useLayout();
   const appear = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current;
   const visible = Boolean(item || undoText);
   const currentKey = undoText ? `undo:${undoText}` : item?.key ?? '';
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  const dismissAnimated = () => {
+    const target = itemRef.current;
+    if (!target) return;
+    if (Platform.OS === 'android') Vibration.vibrate(5);
+    Animated.timing(appear, {
+      toValue: 0,
+      duration: 160,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        dragY.setValue(0);
+        onDismissRef.current(target);
+      }
+    });
+  };
+
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => g.dy > 8 && g.dy > Math.abs(g.dx) * 1.25,
+      onPanResponderMove: (_, g) => {
+        if (g.dy > 0) dragY.setValue(g.dy);
+      },
+      onPanResponderRelease: (_, g) => {
+        if (itemRef.current && (g.dy > 28 || g.vy > 0.5)) {
+          dismissAnimated();
+        } else {
+          Animated.spring(dragY, {
+            toValue: 0,
+            stiffness: 380,
+            damping: 26,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(dragY, { toValue: 0, stiffness: 380, damping: 26, useNativeDriver: true }).start();
+      },
+    }),
+  ).current;
 
   useEffect(() => {
     if (!visible) return;
+    dragY.setValue(0);
     appear.setValue(0);
-    Animated.timing(appear, {
+    Animated.spring(appear, {
       toValue: 1,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
+      stiffness: 360,
+      damping: 28,
+      mass: 0.78,
       useNativeDriver: true,
     }).start();
-  }, [currentKey, visible, appear]);
+  }, [currentKey, visible, appear, dragY]);
 
   if (!visible) return null;
 
   const tabBarBottom = Math.max(tablet ? 20 : 13, bottom + 4);
-  const toastBottom = tabBarBottom + 62 + 10;
+  const toastBottom = tabBarBottom + 62 + 12;
+  const translateY = Animated.add(
+    appear.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }),
+    dragY,
+  );
 
   return (
     <View
       pointerEvents="box-none"
       style={{
         position: 'absolute',
-        left: Math.max(13, left + 8),
-        right: Math.max(13, right + 8),
+        left: Math.max(14, left + 8),
+        right: Math.max(14, right + 8),
         bottom: toastBottom,
         alignItems: 'center',
       }}
     >
       <Animated.View
-        renderToHardwareTextureAndroid
+        {...pan.panHandlers}
         style={{
           width: '100%',
           maxWidth: tablet ? dockMax : undefined,
           opacity: appear,
-          transform: [
-            {
-              translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [20, 0] }),
-            },
-          ],
+          transform: [{ translateY }],
         }}
       >
-        <Glass radius={22}>
+        <Glass radius={24}>
           {undoText ? (
             <View
               style={{
@@ -85,22 +135,35 @@ export function QuickClassifyToast({
                 gap: 10,
                 paddingHorizontal: 14,
                 paddingVertical: 11,
+                minHeight: 52,
               }}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
-                <Icon name="check" size={16} color={c.positive} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 }}>
+                <View
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 13,
+                    backgroundColor: c.positiveSoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Icon name="check" size={14} color={c.positive} />
+                </View>
                 <T size={13.5} medium lines={1}>
                   {undoText}
                 </T>
               </View>
               <Tap
                 label="Undo"
+                hitSlop={6}
                 onPress={onUndo}
                 style={{
-                  minHeight: 30,
+                  minHeight: 34,
                   justifyContent: 'center',
-                  paddingHorizontal: 12,
-                  borderRadius: 99,
+                  paddingHorizontal: 14,
+                  borderRadius: 999,
                   backgroundColor: c.button,
                 }}
               >
@@ -110,24 +173,30 @@ export function QuickClassifyToast({
               </Tap>
             </View>
           ) : item ? (
-            <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ padding: 14, gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 {item.type === 'classify' ? (
-                  <WalletMark wallet={item.entry.wallet} size={10} />
+                  <Tile size={32}>
+                    <WalletMark wallet={item.entry.wallet} size={11} />
+                  </Tile>
+                ) : item.type === 'addPing' ? (
+                  <Tile size={32}>
+                    <WalletMark wallet={item.ping.wallet} size={11} />
+                  </Tile>
                 ) : (
-                  <Tile size={26} tone={iconTone(item.type === 'due' ? 'tocheck' : 'loan', c.dark)}>
+                  <Tile size={32} tone={iconTone(item.type === 'due' ? 'tocheck' : 'loan', c.dark)}>
                     <Icon
                       name={item.type === 'due' ? 'tocheck' : 'loan'}
-                      size={14}
+                      size={16}
                       color={item.type === 'due' ? c.warning : iconTone('loan', c.dark).fg}
                     />
                   </Tile>
                 )}
 
-                <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   {item.type === 'classify' && (
                     <>
-                      <T size={13.5} medium lines={1}>
+                      <T size={14} medium lines={1}>
                         {`${readable(item.entry.name)} · ${money(item.entry.amount)}`}
                       </T>
                       <T size={12} soft lines={1}>
@@ -135,14 +204,24 @@ export function QuickClassifyToast({
                       </T>
                     </>
                   )}
+                  {item.type === 'addPing' && (
+                    <>
+                      <T size={14} medium lines={1}>
+                        {`${WALLET_NAMES[item.ping.wallet]} ${item.ping.name} · ${clock(item.ping.time)}`}
+                      </T>
+                      <T size={12} soft lines={1}>
+                        {`${dayTitle(item.ping.time)} · No SMS yet`}
+                      </T>
+                    </>
+                  )}
                   {item.type === 'settle' && (
-                    <T size={13} medium lines={2}>
+                    <T size={13.5} medium lines={2}>
                       {`${readable(item.entry.name)} ${item.entry.direction === 'in' ? 'sent' : 'paid'} ${money(item.entry.amount)} — Mark ${money(item.remaining)} ${item.loan.kind === 'lent' ? 'Pabo returned' : 'Dibo repaid'}?`}
                     </T>
                   )}
                   {item.type === 'due' && (
                     <>
-                      <T size={13.5} medium lines={1}>
+                      <T size={14} medium lines={1}>
                         {`${item.loan.kind === 'lent' ? 'Pabo due' : 'Dibo due'} · ${readable(item.loan.personName)}`}
                       </T>
                       <T size={12} color={c.warning} lines={1}>
@@ -152,14 +231,14 @@ export function QuickClassifyToast({
                   )}
                 </View>
 
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                   {queueCount > 1 && (
                     <View
                       style={{
-                        borderRadius: 99,
+                        borderRadius: 999,
                         backgroundColor: c.fill,
-                        paddingHorizontal: 7,
-                        paddingVertical: 2,
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
                       }}
                     >
                       <T size={11} soft>
@@ -169,26 +248,35 @@ export function QuickClassifyToast({
                   )}
                   <Tap
                     label="Dismiss"
-                    onPress={() => onDismiss(item)}
-                    style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }}
+                    hitSlop={10}
+                    onPress={dismissAnimated}
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 15,
+                      backgroundColor: c.fill,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
-                    <Icon name="close" size={15} color={c.soft} />
+                    <Icon name="close" size={14} color={c.soft} />
                   </Tap>
                 </View>
               </View>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
                 {item.type === 'classify' &&
                   item.actions.map((action) => (
                     <Tap
                       key={action.id}
                       label={action.label}
+                      hitSlop={{ top: 4, bottom: 4 }}
                       onPress={() => onAction(item, action)}
                       style={{
-                        minHeight: 32,
+                        minHeight: 38,
                         justifyContent: 'center',
-                        paddingHorizontal: 11,
-                        borderRadius: 99,
+                        paddingHorizontal: 14,
+                        borderRadius: 999,
                         borderWidth: 1,
                         borderColor: c.edge,
                         backgroundColor: c.panel,
@@ -203,12 +291,13 @@ export function QuickClassifyToast({
                 {item.type === 'classify' && (
                   <Tap
                     label="More options"
+                    hitSlop={{ top: 4, bottom: 4 }}
                     onPress={() => onMore(item)}
                     style={{
-                      minHeight: 32,
+                      minHeight: 38,
                       justifyContent: 'center',
-                      paddingHorizontal: 11,
-                      borderRadius: 99,
+                      paddingHorizontal: 14,
+                      borderRadius: 999,
                       borderWidth: 1,
                       borderColor: c.edge,
                       backgroundColor: c.fill,
@@ -226,12 +315,13 @@ export function QuickClassifyToast({
                       <Tap
                         key={action.id}
                         label={action.label}
+                        hitSlop={{ top: 4, bottom: 4 }}
                         onPress={() => onAction(item, action)}
                         style={{
-                          minHeight: 32,
+                          minHeight: 38,
                           justifyContent: 'center',
-                          paddingHorizontal: 12,
-                          borderRadius: 99,
+                          paddingHorizontal: 16,
+                          borderRadius: 999,
                           backgroundColor: c.button,
                         }}
                       >
@@ -242,12 +332,13 @@ export function QuickClassifyToast({
                     ))}
                     <Tap
                       label="Partial payment"
+                      hitSlop={{ top: 4, bottom: 4 }}
                       onPress={() => onOpenLoans(item.loan.id)}
                       style={{
-                        minHeight: 32,
+                        minHeight: 38,
                         justifyContent: 'center',
-                        paddingHorizontal: 11,
-                        borderRadius: 99,
+                        paddingHorizontal: 14,
+                        borderRadius: 999,
                         borderWidth: 1,
                         borderColor: c.edge,
                         backgroundColor: c.panel,
@@ -257,12 +348,13 @@ export function QuickClassifyToast({
                     </Tap>
                     <Tap
                       label="Not this loan"
-                      onPress={() => onDismiss(item)}
+                      hitSlop={{ top: 4, bottom: 4 }}
+                      onPress={dismissAnimated}
                       style={{
-                        minHeight: 32,
+                        minHeight: 38,
                         justifyContent: 'center',
-                        paddingHorizontal: 11,
-                        borderRadius: 99,
+                        paddingHorizontal: 14,
+                        borderRadius: 999,
                         borderWidth: 1,
                         borderColor: c.edge,
                         backgroundColor: c.fill,
@@ -275,16 +367,56 @@ export function QuickClassifyToast({
                   </>
                 )}
 
+                {item.type === 'addPing' && (
+                  <>
+                    <Tap
+                      label="Add amount"
+                      hitSlop={{ top: 4, bottom: 4 }}
+                      onPress={() => onMore(item)}
+                      style={{
+                        minHeight: 38,
+                        justifyContent: 'center',
+                        paddingHorizontal: 16,
+                        borderRadius: 999,
+                        backgroundColor: c.button,
+                      }}
+                    >
+                      <T size={12.5} medium color={c.onButton}>
+                        Add amount
+                      </T>
+                    </Tap>
+                    <Tap
+                      label="Dismiss"
+                      hitSlop={{ top: 4, bottom: 4 }}
+                      onPress={dismissAnimated}
+                      style={{
+                        minHeight: 38,
+                        justifyContent: 'center',
+                        paddingHorizontal: 14,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: c.edge,
+                        backgroundColor: c.panel,
+                      }}
+                    >
+                      <T size={12.5} soft>
+                        Dismiss
+                      </T>
+                    </Tap>
+                  </>
+                )}
+
                 {item.type === 'due' && (
                   <>
                     <Tap
                       label="Open loan"
+                      hitSlop={{ top: 4, bottom: 4 }}
                       onPress={() => onOpenLoans(item.loan.id)}
                       style={{
-                        minHeight: 32,
+                        minHeight: 38,
                         justifyContent: 'center',
-                        paddingHorizontal: 12,
-                        borderRadius: 99,
+                        paddingHorizontal: 16,
+                        borderRadius: 999,
                         backgroundColor: c.button,
                       }}
                     >
@@ -294,12 +426,13 @@ export function QuickClassifyToast({
                     </Tap>
                     <Tap
                       label="Snooze until tomorrow"
-                      onPress={() => onDismiss(item)}
+                      hitSlop={{ top: 4, bottom: 4 }}
+                      onPress={dismissAnimated}
                       style={{
-                        minHeight: 32,
+                        minHeight: 38,
                         justifyContent: 'center',
-                        paddingHorizontal: 11,
-                        borderRadius: 99,
+                        paddingHorizontal: 14,
+                        borderRadius: 999,
                         borderWidth: 1,
                         borderColor: c.edge,
                         backgroundColor: c.panel,

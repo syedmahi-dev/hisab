@@ -6,22 +6,24 @@ import { useT } from '../i18n';
 import { Icon } from '../icons';
 import { byCategory, byDay, EntryList, firstMonth, matchesQuery, totals } from '../lists';
 import type { Wallet } from '../parser';
-import { iconTone, useColors, useThemeMode, WALLET_NAMES, WALLETS } from '../theme';
+import { iconTone, useColors, useThemeMode, WALLET_NAMES } from '../theme';
 import { animateLayout, Banner, Logo, Money, MonthBar, Panel, Reveal, T, Tap, Tile, useLayout, WalletBadge } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth, NoMessages } from './Start';
 
 type WalletCard = {
   id: string;
+  key: string;
   wallet: Wallet;
-  bankKey?: string;
   label: string;
+  defaultLabel: string;
+  isCard?: boolean;
   amount: number;
   time: number;
   estimated: boolean;
   deltaCount: number;
 };
-type FilterSelection = { id: string; wallet: Wallet; bankKey?: string } | null;
+type FilterSelection = { id: string; key: string; wallet: Wallet } | null;
 
 function freshnessWhen(time: number): string {
   const title = dayTitle(time);
@@ -35,13 +37,15 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
   const { tablet } = useLayout();
   const {
     entries,
-    balances,
-    bankBalances,
+    accounts,
+    accountLabels,
     toCheck,
     canRead,
     allowed,
     notifAllowed,
     notifConnected,
+    accessEnabled,
+    accessBannerDismissed,
     notifBannerDismissed,
     refreshing,
     pullRefresh,
@@ -65,7 +69,11 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
         if (month !== null && monthKey(e.time) !== month) return false;
         if (walletFilter) {
           if (e.wallet !== walletFilter.wallet) return false;
-          if (walletFilter.bankKey && (e.bankName ?? '').toLowerCase() !== walletFilter.bankKey) return false;
+          if (e.accountKey !== undefined && e.accountKey !== '') {
+            if (e.accountKey !== walletFilter.key) return false;
+          } else if (walletFilter.key !== walletFilter.wallet) {
+            return false;
+          }
         }
         if (query.trim() && !matchesQuery(e, query)) return false;
         return true;
@@ -87,40 +95,25 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
   const net = t.in - t.out;
   const months = useMemo(() => [...new Set(entries.map((e) => monthKey(e.time)))], [entries]);
 
-  // Expand "bank" into per-bank cards whenever individual bank balances exist.
+  // One card per distinct SIM / bank A/C / card account (custom labels supported).
   const walletCards: WalletCard[] = useMemo(
     () =>
-      WALLETS.flatMap<WalletCard>((wallet) => {
-        if (wallet === 'bank' && bankBalances.length > 0) {
-          return bankBalances.map((b) => ({
-            id: `bank:${b.key}`,
-            wallet: 'bank' as const,
-            bankKey: b.key,
-            label: b.name,
-            amount: b.amount,
-            time: b.time,
-            estimated: b.estimated,
-            deltaCount: b.deltaCount,
-          }));
-        }
-        const balance = balances[wallet];
-        return balance
-          ? [
-              {
-                id: wallet,
-                wallet,
-                label: WALLET_NAMES[wallet],
-                amount: balance.amount,
-                time: balance.time,
-                estimated: balance.estimated,
-                deltaCount: balance.deltaCount,
-              },
-            ]
-          : [];
-      }),
-    [bankBalances, balances],
+      accounts.map((a) => ({
+        id: a.key,
+        key: a.key,
+        wallet: a.wallet,
+        label: accountLabels[a.key] || a.label,
+        defaultLabel: a.label,
+        isCard: a.isCard,
+        amount: a.amount,
+        time: a.time,
+        estimated: a.estimated,
+        deltaCount: a.deltaCount,
+      })),
+    [accounts, accountLabels],
   );
-  const total = useMemo(() => walletCards.reduce((all, w) => all + w.amount, 0), [walletCards]);
+  const cashAccounts = useMemo(() => walletCards.filter((w) => !w.isCard), [walletCards]);
+  const total = useMemo(() => cashAccounts.reduce((all, w) => all + w.amount, 0), [cashAccounts]);
   const visibleAccounts = useMemo(
     () => (showAllAccounts || walletCards.length <= 3 ? walletCards : walletCards.slice(0, 3)),
     [showAllAccounts, walletCards],
@@ -145,7 +138,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
 
   const toggleWallet = (card: WalletCard) => {
     startTransition(() => {
-      setWalletFilter((prev) => (prev?.id === card.id ? null : { id: card.id, wallet: card.wallet, bankKey: card.bankKey }));
+      setWalletFilter((prev) => (prev?.id === card.id ? null : { id: card.id, key: card.key, wallet: card.wallet }));
     });
   };
 
@@ -277,16 +270,30 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
           </Animated.View>
         </Tap>
 
-        <View style={{ marginTop: 3 }}>
-          <T size={12.5} soft={!walletFilter} color={walletFilter ? c[walletFilter.wallet] : undefined}>
-            {walletFilter
-              ? str.filteringAccount(activeLabel)
-              : walletCards.length === 1
-                ? str.leftAcrossOne
-                : walletCards.length > 1
-                  ? str.leftAcrossMany(walletCards.length)
-                  : str.noBalance}
-          </T>
+        <View style={{ marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T size={12.5} soft={!walletFilter} color={walletFilter ? c[walletFilter.wallet] : undefined} lines={1}>
+              {walletFilter
+                ? str.filteringAccount(activeLabel)
+                : cashAccounts.length === 1
+                  ? str.leftAcrossOne
+                  : cashAccounts.length > 1
+                    ? str.leftAcrossMany(cashAccounts.length)
+                    : str.noBalance}
+            </T>
+          </View>
+          {activeCard && (
+            <Tap
+              label={str.renameAccountTitle}
+              hitSlop={8}
+              onPress={() => open({ sheet: 'account', key: activeCard.key, defaultLabel: activeCard.defaultLabel })}
+              style={{ minHeight: 28, justifyContent: 'center', paddingHorizontal: 4 }}
+            >
+              <T size={12.5} medium color={c[activeCard.wallet]}>
+                {str.renameLabel}
+              </T>
+            </Tap>
+          )}
         </View>
 
         {walletCards.length > 0 && (
@@ -326,7 +333,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
                         )}
                       </View>
                       <T size={11.5} soft lines={1}>
-                        {freshness}
+                        {w.isCard ? `${str.cardTag} · ${freshness}` : freshness}
                       </T>
                     </View>
                     <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '42%' }}>
@@ -399,41 +406,74 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
         </Tap>
       )}
 
-      {/* Quiet contextual banners (warning amber / info blue, dismissible notification prompt) */}
-      {canRead && !allowed && (
-        <Banner tone="warning" icon="smsoff" title={str.smsOff} text={str.smsOffDesc} action={str.turnOn} onPress={hisab.allow} />
-      )}
-      {canRead && !notifAllowed && !notifBannerDismissed && (
-        <Banner
-          tone="info"
-          icon="chat"
-          title={str.catchApps}
-          text={str.catchAppsDesc}
-          action={str.enable}
-          onPress={hisab.openNotifSettings}
-          onDismiss={hisab.dismissNotifBanner}
-        />
-      )}
-      {canRead && notifAllowed && !notifConnected && (
-        <Banner
-          tone="warning"
-          icon="tocheck"
-          title={str.alertsPaused}
-          text={str.alertsPausedDesc}
-          action={str.reconnect}
-          onPress={hisab.reconnectNotifications}
-        />
-      )}
-      {toCheck.length > 0 && (
-        <Banner
-          tone="warning"
-          icon="tocheck"
-          title={toCheck.length === 1 ? str.checkOne : str.checkMany(toCheck.length)}
-          text={str.checkDesc}
-          action={str.check}
-          onPress={() => open({ sheet: 'check' })}
-        />
-      )}
+      {/* Single priority banner (Apple minimalism — never stacks multiple banners above the chart) */}
+      {(() => {
+        const queue: {
+          key: string;
+          tone: 'warning' | 'info';
+          icon: 'smsoff' | 'tocheck' | 'shield' | 'chat';
+          title: string;
+          text: string;
+          action: string;
+          onPress: () => void;
+          onDismiss?: () => void;
+        }[] = [];
+        if (canRead && !allowed) {
+          queue.push({ key: 'sms', tone: 'warning', icon: 'smsoff', title: str.smsOff, text: str.smsOffDesc, action: str.turnOn, onPress: hisab.allow });
+        }
+        if (canRead && notifAllowed && !notifConnected) {
+          queue.push({ key: 'paused', tone: 'warning', icon: 'tocheck', title: str.alertsPaused, text: str.alertsPausedDesc, action: str.reconnect, onPress: hisab.reconnectNotifications });
+        }
+        if (toCheck.length > 0) {
+          queue.push({
+            key: 'check',
+            tone: 'warning',
+            icon: 'tocheck',
+            title: toCheck.length === 1 ? str.checkOne : str.checkMany(toCheck.length),
+            text: str.checkDesc,
+            action: str.check,
+            onPress: () => open({ sheet: 'check' }),
+          });
+        }
+        if (canRead && !accessEnabled && !accessBannerDismissed) {
+          queue.push({
+            key: 'access',
+            tone: 'info',
+            icon: 'shield',
+            title: str.autoReadReceipts,
+            text: str.autoReadReceiptsDesc,
+            action: str.enable,
+            onPress: () => open({ sheet: 'consent' }),
+            onDismiss: hisab.dismissAccessBanner,
+          });
+        }
+        if (canRead && !notifAllowed && !notifBannerDismissed) {
+          queue.push({
+            key: 'notif',
+            tone: 'info',
+            icon: 'chat',
+            title: str.catchApps,
+            text: str.catchAppsDesc,
+            action: str.enable,
+            onPress: hisab.openNotifSettings,
+            onDismiss: hisab.dismissNotifBanner,
+          });
+        }
+        const top = queue[0];
+        if (!top) return null;
+        return (
+          <Banner
+            tone={top.tone}
+            icon={top.icon}
+            title={top.title}
+            text={top.text}
+            action={top.action}
+            badge={queue.length > 1 ? `1/${queue.length}` : undefined}
+            onPress={top.onPress}
+            onDismiss={top.onDismiss}
+          />
+        );
+      })()}
 
       {/* HEAT POINT 3: Monthly cashflow card (In · Out · Net + optional Budget + chart) */}
       {nothing && canRead && allowed ? (
@@ -514,6 +554,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
             {onOpenCategory && (
               <Tap
                 label="See all spending categories"
+                hitSlop={8}
                 onPress={() => onOpenCategory()}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 32, paddingHorizontal: 4 }}
               >

@@ -44,8 +44,9 @@ const SEED_PAIRS: [string, string[]][] = [
       'pizza hut burger king kfc dominos bfc chillox take out madchef',
       'lunch dinner breakfast snack cha tea nasta hotel khabar meal',
       'north end crimson cup gloria jeans barista juice lassi fuchka',
-      'mithai rosh muslim sweets premium sweets cake pastry',
-      'খাবার রেস্তোরাঁ বিরিয়ানি নাস্তা চা কফি',
+      'mithai rosh muslim sweets premium sweets cake pastry tong',
+      'fruit Juice shop bakery cafe fast food catering tiffin',
+      'খাবার রেস্তোরাঁ বিরিয়ানি নাস্তা চা কফি বেকারি মিষ্টি',
     ],
   ],
   [
@@ -118,7 +119,9 @@ const SEED_PAIRS: [string, string[]][] = [
       'bata apex lotto nike adidas shoes bag watch clothes fashion',
       'courier steadfast redx pathao parcel sundarban delivery charge',
       'book stationery electronics mobile phone cover charger headphone',
-      'কেনাকাটা পোশাক জুতা বই পার্সেল কুরিয়ার',
+      'tailor boutique salon barber parlour laundry dry clean optical gym',
+      'printing photocopy hardware paint mobile shop accessories',
+      'কেনাকাটা পোশাক জুতা বই পার্সেল কুরিয়ার সেলুন দর্জি লন্ড্রি',
     ],
   ],
   [
@@ -198,7 +201,7 @@ export function trainClassifier(userSamples: ClassifierSample[] = []): Classifie
   };
 
   for (const s of SEED_SAMPLES) add(s, 1);
-  for (const s of userSamples) add(s, 4);
+  for (const s of userSamples) add(s, 6);
 
   const classes = [...counts.keys()];
   const vocabSize = Math.max(1, vocab.size);
@@ -208,15 +211,18 @@ export function trainClassifier(userSamples: ClassifierSample[] = []): Classifie
       const feats = featuresOf(text);
       if (feats.length === 0 || classes.length === 0) return null;
 
-      let matched = 0;
+      let matchedWords = 0;
+      let matchedChars = 0;
       const relevant: string[] = [];
       for (const f of feats) {
         if (vocab.has(f)) {
-          matched += 1;
+          if (f.startsWith('w:')) matchedWords += 1;
+          else matchedChars += 1;
           relevant.push(f);
         }
       }
-      if (matched === 0) return null;
+      // Never guess from a single coincidental 3-character fragment.
+      if (matchedWords === 0 && matchedChars < 2) return null;
 
       // Uniform class prior so user-created categories with 1-2 examples aren't drowned out by seed counts.
       const scores: [string, number][] = classes.map((cat) => {
@@ -224,7 +230,7 @@ export function trainClassifier(userSamples: ClassifierSample[] = []): Classifie
         const denom = (classTotals.get(cat) ?? 0) + vocabSize;
         let logScore = 0;
         for (const f of relevant) {
-          const boost = f.startsWith('w:') ? 2 : 1;
+          const boost = f.startsWith('w:') ? 2.5 : 1;
           logScore += boost * Math.log(((map.get(f) ?? 0) + 1) / denom);
         }
         return [cat, logScore];
@@ -241,7 +247,7 @@ export function trainClassifier(userSamples: ClassifierSample[] = []): Classifie
       const topProb = exps[0] / sumExp;
       const secondProb = exps.length > 1 ? exps[1] / sumExp : 0;
 
-      if (topProb < 0.42 || topProb - secondProb < 0.15) return null;
+      if (topProb < 0.55 || topProb - secondProb < 0.22) return null;
       return { category: scores[0][0], confidence: topProb };
     },
   };
@@ -262,7 +268,7 @@ export function trainKindClassifier(samples: KindSample[] = []): KindClassifier 
     return { predictKind: () => null, taughtCount: 0 };
   }
 
-  const taughtTextVocab = new Set<string>();
+  const taughtWordVocab = new Set<string>();
   const counts = new Map<string, Map<string, number>>();
   const classTotals = new Map<string, number>();
   const vocab = new Set<string>();
@@ -273,10 +279,12 @@ export function trainKindClassifier(samples: KindSample[] = []): KindClassifier 
     if (!toKind || !fromKind) continue;
     const textFeats = featuresOf(s.text);
     if (toKind !== fromKind) {
-      for (const f of textFeats) taughtTextVocab.add(f);
+      for (const f of textFeats) {
+        if (f.startsWith('w:')) taughtWordVocab.add(f);
+      }
     }
     const feats = [...textFeats, `from:${fromKind}`];
-    const weight = s.weight ?? (toKind !== fromKind ? 4 : 1);
+    const weight = s.weight ?? (toKind !== fromKind ? 5 : 1);
     let map = counts.get(toKind);
     if (!map) {
       map = new Map<string, number>();
@@ -297,7 +305,10 @@ export function trainKindClassifier(samples: KindSample[] = []): KindClassifier 
     taughtCount,
     predictKind(fromKind: string, text: string): KindPrediction | null {
       const textFeats = featuresOf(text);
-      if (textFeats.length === 0 || !textFeats.some((f) => taughtTextVocab.has(f))) return null;
+      // Require an actual whole-word match against something the user reclassified.
+      if (textFeats.length === 0 || !textFeats.some((f) => f.startsWith('w:') && taughtWordVocab.has(f))) {
+        return null;
+      }
       const relevant = [...textFeats.filter((f) => vocab.has(f)), `from:${fromKind}`];
 
       const scores: [string, number][] = classes.map((kind) => {
@@ -305,7 +316,7 @@ export function trainKindClassifier(samples: KindSample[] = []): KindClassifier 
         const denom = (classTotals.get(kind) ?? 0) + vocabSize;
         let logScore = 0;
         for (const f of relevant) {
-          const boost = f.startsWith('w:') ? 2 : 1;
+          const boost = f.startsWith('w:') ? 2.5 : 1;
           logScore += boost * Math.log(((map.get(f) ?? 0) + 1) / denom);
         }
         return [kind, logScore];
@@ -325,7 +336,7 @@ export function trainKindClassifier(samples: KindSample[] = []): KindClassifier 
       const topProb = exps[0] / sumExp;
       const secondProb = exps.length > 1 ? exps[1] / sumExp : 0;
 
-      if (topProb < 0.62 || topProb - secondProb < 0.2) return null;
+      if (topProb < 0.72 || topProb - secondProb < 0.25) return null;
       return { kind: best, confidence: topProb };
     },
   };

@@ -8,7 +8,7 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of remaining balance across accounts, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.5.5-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.7.0-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -46,7 +46,9 @@ Bangladesh's mobile financial services (bKash, Nagad, Rocket) split your spendin
 
 - **Automatic Wallet Sync (Offline)**
   - Reads **bKash** (`bKash`, `16247`), **Nagad** (`NAGAD`, `16167`), **Rocket** (`Rocket`, `16216`), and **Bangladesh Banks** (**AB Bank**, **IBBL**, **BRAC Bank**, **City Bank**, **EBL**, **DBBL**, **Pubali**, **Sonali**, **MTB**, **UCB**, **Prime Bank**, **SCB**, **HSBC**, **SEBL**, **Bank Asia**, **Dhaka Bank**, **Trust Bank**, **IFIC**, **Jamuna**, **EXIM**, **Mercantile**, **One Bank**, **NRBC**, **Agrani**, **Janata**, **Rupali**) SMS locally via a minimal Kotlin Expo module.
-  - Optional **`NotificationListenerService`** captures push notifications from **bKash**, **Nagad**, **Rocket**, and major Bangladesh bank apps (**AB Direct**, **CellFin**, **Astha**, **Citytouch**, **Skybanking**, **NexusPay**, **MTB Smart**, **UNet**, **MyPrime**).
+  - Optional **`NotificationListenerService`** captures push notifications from **bKash**, **Nagad**, **Rocket**, **Upay**, **Tap**, **OK Wallet**, **RedotPay**, **Pathao Pay**, and major Bangladesh bank apps (**AB Direct**, **CellFin**, **Astha**, **Citytouch**, **Skybanking**, **NexusPay**, **MTB Smart**, **UNet**, **MyPrime**), plus hollow push-ping detection for detail-less alerts.
+  - Optional read-only **`AccessibilityService`** (*Hisab Receipt Reader*) reads single opened payment confirmation / receipt screens offline (strictly ignores scrolling lists, password fields, PIN/OTP/login/CVV screens) with a non-blocking, privacy-safe Dynamic Island **`ReceiptOverlay`** pill (`Saved · Payment` / `Already saved`) and zero extra permissions.
+  - **Multi-SIM & multi-account balances:** Automatically splits **bKash**, **Nagad**, and **Rocket** by SIM slot (`sub_id`) and banks by masked A/C suffix (`••last4`), keeps **credit card limits separate** from `Total money`, lets you **Rename** accounts, reassign unlinked entries inside Entry Details, and mark **Own transfers** without inflating monthly totals.
   - Supports `Tk`, `BDT`, `৳`, and Bangla (`০–৯`, `টাকা`) amounts, `Avl Bal`, `Available Amount`, `Current Balance`, `Curr Bal`, trailing `BDT`, POS purchases, ATM withdrawals, NPSB/BEFTN/RTGS fund transfers, and salary credits while skipping OTPs, promos/offers, group summaries, ongoing alerts, failed payments, and bKash `"is being reserved"` holds.
   - **SMS-first deduplication** merges nearby push notifications (10-minute window) into their authoritative SMS receipt when `TrxID` arrives, and rolls forward post-SMS notification/manual entries as `Est.` until the next balance-bearing SMS snaps back to exact `SMS`.
 - **Exact Money Math**
@@ -95,7 +97,11 @@ uses-permission: name='android.permission.USE_BIOMETRIC'
 uses-permission: name='com.hisab.money.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 ```
 
-All SMS, notifications, rules, categories, and manual entries are stored solely in your device's private SQLite database (`hisab.db`) with `allowBackup: false`.
+All SMS, notifications, receipt captures, rules, categories, and manual entries are stored solely in your device's **SQLCipher AES-256 encrypted** SQLite database (`hisab.db`) with the 256-bit key wrapped in **Android Keystore (AES-256-GCM)** and `allowBackup: false`. The background notification/receipt queue is encrypted with the same Keystore key.
+
+The optional **Hisab Receipt Reader** (`AccessibilityService`) is strictly read-only (`canPerformGestures="false"`), scoped at the OS level to 27 whitelisted Bangladesh finance apps only, shows an in-app **consent disclosure** before opening Android Settings, uses `TYPE_ACCESSIBILITY_OVERLAY` (no `SYSTEM_ALERT_WINDOW` permission), aborts on any password/PIN/OTP/login/CVV screen, and never logs amounts, names, numbers, or `TrxID`s.
+
+> **Note:** Because Hisab uses `READ_SMS` and an optional `AccessibilityService`, it is distributed as an open-source sideloaded APK on GitHub Releases rather than Google Play.
 
 ---
 
@@ -124,7 +130,7 @@ All SMS, notifications, rules, categories, and manual entries are stored solely 
 
 ```bash
 npm install
-npm test          # Runs all 52 unit tests (parser, classifier, context/loans, backup/PIN)
+npm test          # Runs all 59 unit tests (parser, multi-SIM/account, classifier, context/loans, backup/PIN)
 npm run types     # Runs TypeScript type checking (tsc --noEmit)
 ```
 
@@ -149,8 +155,11 @@ hisab/
 ├── modules/
 │   └── sms-reader/               # Minimal local Android native module (Kotlin)
 │       └── android/src/main/java/expo/modules/smsreader/
-│           ├── SmsReaderModule.kt           # Read-only SMS query & ContentObserver
-│           └── WalletNotificationListener.kt # Offline NotificationListenerService queue
+│           ├── SmsReaderModule.kt           # Read-only SMS query (with sub_id), Keystore & status bridge
+│           ├── WalletNotificationListener.kt # Offline encrypted NotificationListenerService queue
+│           ├── WalletAccessibilityService.kt # Scoped read-only single-receipt AccessibilityService
+│           ├── ReceiptOverlay.kt            # Non-blocking Dynamic Island overlay pill (no extra perm)
+│           └── CryptoBox.kt                 # Android Keystore AES-256-GCM wrapper & DB migration helper
 ├── src/
 │   ├── parser.ts                 # Pure-TS MFS/bank SMS & notification parser, dedup, balance roll-forward
 │   ├── classifier.ts             # Offline category & type-transition Naive Bayes classifiers
@@ -184,7 +193,9 @@ hisab/
 │       ├── CheckMessages.tsx     # Unrecognized receipts awaiting manual choice
 │       ├── PinLock.tsx           # 4-digit app lock keypad with morphing padlock & zoom-out unlock
 │       ├── FingerprintSetup.tsx  # Full-screen biometric calibration stage with progress ring
-│       └── Contact.tsx           # Settings sheet (theme, language, prompt position, budget, lock, backup, rules, about)
+│       ├── ReceiptConsent.tsx    # In-app disclosure before enabling Accessibility receipt reader
+│       ├── RenameAccount.tsx     # Custom account label editor (SIM / bank A/C / card)
+│       └── Contact.tsx           # Plain-English Settings sheet (preferences, tracking, security, save a copy, rules, about)
 ├── scripts/
 │   ├── icons.mjs                 # Procedural PNG icon & splash generator
 │   └── phone.mjs                 # Release APK builder & ADB installer
@@ -222,7 +233,7 @@ Hisab uses flat-tinted monogram badges (`[b]` bKash, `[N]` Nagad, `[R]` Rocket, 
 npm test
 ```
 
-52 unit tests cover bKash, Nagad, Rocket, and BD bank SMS parsing, Bangla/English push notifications, balance keywords and post-SMS roll-forward, SMS-first deduplication, bKash reservation-hold filtering, refunds/reversals, `Ref` extraction, custom transaction type rules & ML, Pabo/Dibo loan matching, Banglish/English merchant classification, offline JSON backup/CSV export, and salted PIN hashing.
+59 unit tests cover bKash, Nagad, Rocket, and BD bank SMS parsing, Bangla/English push notifications, hollow push pings, single bKash Flutter receipt sheets, list-dump rejection, authoritative SMS `TrxID` upgrades, multi-SIM `sub_id` and multi-bank/credit-card account splitting, balance keywords and post-SMS roll-forward, SMS-first deduplication, bKash reservation-hold filtering, refunds/reversals, `Ref` extraction, custom transaction type rules & tightened ML word-overlap guards, Pabo/Dibo loan matching, Banglish/English merchant classification, offline JSON backup/CSV export, and salted PIN hashing.
 
 ---
 
@@ -239,6 +250,7 @@ npm test
 
 | Version | Highlights |
 | :--- | :--- |
+| **[v1.7.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.7.0)** | **Multi-SIM & multi-account balances + ReceiptOverlay + SQLCipher encryption:** Reads Android SMS `sub_id` with one-time non-destructive backfill to split MFS balances per SIM (`bKash · SIM 1/2`), splits banks by masked A/C suffix (`••last4`), separates **credit card limits** out of `Total money`, adds custom **Rename account** & **Entry Details** account picker + **Own transfer** wording; adds **SQLCipher AES-256 + Keystore** DB & queue encryption (`v1.6.0`), scoped read-only **`WalletAccessibilityService`** + in-app **`ReceiptConsent`** + **Dynamic Island `ReceiptOverlay`** pill (zero extra permissions), strict single-receipt gate & structured Bangla receipt parser (blocks list dumps & UI noise like `বন্ধ`), **hollow push-ping detection**, tightened **Naive Bayes ML** + **`Smart auto-sort`** toggle, **single-banner Home**, swipable **`QuickClassifyToast`**, plain-English **Settings** & rearranged **Save a copy** (`v1.5.6`–`v1.6.1`). |
 | **[v1.5.5](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.5)** | **Notification listener reliability & parser fix:** live `isConnected` tracking, auto-`requestRebind()` on connect/disconnect/startup, `activeNotifications` rescan on rebind, 25-item queue dedup, expanded extras fallback (`EXTRA_TITLE_BIG`, `EXTRA_SUB_TEXT`, `tickerText`), **Payment alerts paused** Home banner when Android/MIUI drops the listener, and broadened `CONFIRMED_NOTIF` regex for short English/Bangla push receipts (fixed `\b` boundary bug). |
 | **[v1.5.4](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.4)** | **Expandable Dynamic Status Island**, **Top island / Bottom card** prompt position toggle in Settings, live SMS/notification arrival alerts with **View** & inline **Undo**, curated notices for Add/Edit Entry, Paste SMS, Check Messages, Pabo/Dibo, and custom categories; **Apple-style swinging padlock unlock** & zoom-out exit; **Sheet/card opening jitter fix** (memoized classifier/icons, `React.memo` list rows, GPU-only sheet motion); **Fingerprint calibration stage** & bespoke `Toggle`/`Segmented`/`Reveal` micro-interactions (`v1.5.2`–`v1.5.4`). |
 | **[v1.5.1](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.1)** | **Fingerprint / biometric unlock** (`expo-local-authentication`) with PIN fallback, full **PinLock** state machine (cold-launch lock, privacy curtain, verified Change/Turn off, 5-try 30s cooldown, green check success), sliders **Settings** icon & **About & developer** split, `Available Amount:` bank parser fix, and real-device **README screenshots**. |

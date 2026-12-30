@@ -1,0 +1,3 @@
+<resources>
+  <string name="hisab_accessibility_description">Read-only receipt reader for Hisab. Only reads payment confirmation screens from selected Bangladesh wallet and banking apps, ignores PIN/OTP/login screens, and stores data encrypted on this device with zero internet access.</string>
+</resources>

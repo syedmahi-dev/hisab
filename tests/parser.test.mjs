@@ -420,16 +420,28 @@ test('English and Bangla confirmed push notifications parse while promos stay sk
   const shortPaid = sms('bKash', 'Paid Tk 120.00 to Corner Tea.', NOW + 20000);
   const shortSent = sms('bKash', 'Sent Tk 500.00 to 01711002233.', NOW + 30000);
   const shortCompleted = sms('bKash', 'Payment of Tk 300.00 to Book Shop completed.', NOW + 40000);
+  const tapDetails = sms('bKash', 'Payment\nTk 518.00 to A R Gallery. Tap to view details.', NOW + 50000);
+  const tapForDetails = sms('bKash', 'Payment\nTk 450.00 to Green Mart. Tap for details.', NOW + 55000);
   const bnNotif = sms('bKash', 'পেমেন্ট সফল\nআপনি Alif Store কে ৳২০০.০০ পেমেন্ট করেছেন।', NOW + 60000);
+  const bnTapDetails = sms('bKash', 'পেমেন্ট\nDemo Store-এ ৳350.00 পেমেন্ট করা হয়েছে। বিস্তারিত দেখতে ট্যাপ করুন।', NOW + 70000);
+  const bnDecomposed = sms('bKash', 'পেমেন্ট\n৳180.00 পেমেন্ট করা হয়েছে Test Cafe-তে। বিস্তারিত দেখতে ট্যাপ করুন।', NOW + 80000);
   const promo = sms('bKash', 'Payment Successful offer! Enjoy up to Tk 500 cashback discount today. Tap to avail.', NOW + 120000);
-  const { entries } = build([enNotif, shortPaid, shortSent, shortCompleted, bnNotif, promo], []);
-  assert.equal(entries.length, 5);
+  const bnPromo = sms('bKash', 'ক্যাশব্যাক অফার! ৫০০ টাকা পর্যন্ত ডিসকাউন্ট উপভোগ করুন।', NOW + 130000);
+  const { entries } = build(
+    [enNotif, shortPaid, shortSent, shortCompleted, tapDetails, tapForDetails, bnNotif, bnTapDetails, bnDecomposed, promo, bnPromo],
+    [],
+  );
+  assert.equal(entries.length, 9);
   assert.equal(entries.find((e) => e.amount === 20000).name, 'Alif Store');
   assert.equal(entries.find((e) => e.amount === 20000).kind, 'payment');
   assert.equal(entries.find((e) => e.amount === 25000).name, 'Demo Cafe');
   assert.equal(entries.find((e) => e.amount === 12000).kind, 'payment');
   assert.equal(entries.find((e) => e.amount === 50000).kind, 'sent');
   assert.equal(entries.find((e) => e.amount === 30000).kind, 'payment');
+  assert.equal(entries.find((e) => e.amount === 51800).name, 'A R Gallery');
+  assert.equal(entries.find((e) => e.amount === 45000).name, 'Green Mart');
+  assert.equal(entries.find((e) => e.amount === 35000).name, 'Demo Store');
+  assert.equal(entries.find((e) => e.amount === 18000).name, 'Test Cafe');
 });
 
 test('SMS-first deduplication replaces nearby notification without TrxID', () => {
@@ -487,4 +499,219 @@ test('balance rolls forward after post-SMS notification or manual entry and snap
   assert.equal(snapped.balances.bkash.amount, 74000);
   assert.equal(snapped.balances.bkash.estimated, false);
   assert.equal(snapped.balances.bkash.deltaCount, 0);
+});
+
+test('hollow bKash push pings are suppressed when matching SMS exists, otherwise surfaced', () => {
+  const sendTime = Date.UTC(2026, 11, 30, 11, 17); // 05:17pm Dhaka
+  const payTime = Date.UTC(2026, 11, 30, 6, 13); // 12:13pm Dhaka
+  const matchedPing = sms('bKash', 'Send Money\n05:17pm 30/12/2026', sendTime);
+  const realSms = sms(
+    'bKash',
+    'You have received Tk 10.00 from 01700002233. Fee Tk 0.00. Balance Tk 500.00. TrxID PINGTEST01 at 30/12/2026 17:17',
+    sendTime + 40000,
+  );
+  const unmatchedPing = sms('bKash', 'Payment\n12:13pm 30/12/2026', payTime);
+  const bnPing = sms('bKash', 'পেমেন্ট\n১২:১৩pm ৩০/১২/২০২৬', payTime + 60000); // deduped with unmatchedPing
+  const promoPing = sms('bKash', 'Amazing Week\n02:36pm 30/12/2026', Date.UTC(2026, 11, 30, 8, 36));
+  const { pushPings } = build([matchedPing, realSms, unmatchedPing, bnPing, promoPing], []);
+  assert.equal(pushPings.length, 1);
+  assert.equal(pushPings[0].wallet, 'bkash');
+  assert.equal(pushPings[0].kind, 'payment');
+  assert.equal(pushPings[0].direction, 'out');
+  assert.equal(pushPings[0].time, payTime);
+});
+
+test('accessibility receipt screen lines parse and dedup with SMS by TrxID', () => {
+  const bnReceipt = sms(
+    'bKash',
+    'পেমেন্ট সফল হয়েছে\nDemo Gallery\n৳518.00\nট্রানজেকশন আইডি: DEMOTRX001\n05:17pm 30/12/2026',
+    Date.UTC(2026, 11, 30, 11, 17),
+  );
+  const matchingSms = sms(
+    'bKash',
+    'Payment Tk 518.00 to Demo Gallery successful. Fee Tk 0.00. Balance Tk 300.00. TrxID DEMOTRX001 at 30/12/2026 17:17',
+    Date.UTC(2026, 11, 30, 11, 18),
+  );
+  const upayReceipt = sms(
+    'Upay',
+    'Payment successful\nAmount: Tk 120.00\nMerchant: Cafe Demo\nTxnID: UPAY991122',
+    Date.UTC(2026, 11, 30, 12, 0),
+  );
+  const { entries } = build([bnReceipt, matchingSms, upayReceipt], []);
+  assert.equal(entries.length, 2);
+  assert.equal(entries.find((e) => e.trxId === 'DEMOTRX001').amount, 51800);
+  assert.equal(entries.find((e) => e.trxId === 'UPAY991122').bankName, 'Upay');
+  assert.equal(entries.find((e) => e.trxId === 'UPAY991122').amount, 12000);
+});
+
+test('bKash Flutter Bangla receipt sheet extracts name, amount, fee, TrxID and ignores UI noise ref', () => {
+  const sheet = [
+    'সেন্ড মানি',
+    'বন্ধ',
+    'একাউন্ট',
+    'Demo Friend',
+    '01700112233',
+    'সময়',
+    '05:17pm 30/12/26',
+    'পরিমাণ',
+    '৳10.00',
+    'চার্জ',
+    '৳5.00',
+    'ট্রানজেকশন আইডি',
+    'DLU99TEST1',
+    'রেফারেন্স',
+    'শেয়ার',
+    'Scrim',
+  ].join('\n');
+  const { entries } = build([sms('bKash', sheet, Date.UTC(2026, 11, 30, 12, 0))], []);
+  assert.equal(entries.length, 1);
+  const parsed = entries[0];
+  assert.equal(parsed.direction, 'out');
+  assert.equal(parsed.kind, 'sent');
+  assert.equal(parsed.name, 'Demo Friend');
+  assert.equal(parsed.amount, 1000);
+  assert.equal(parsed.fee, 500);
+  assert.equal(parsed.trxId, 'DLU99TEST1');
+  assert.equal(parsed.note, '01700112233');
+});
+
+test('bKash Payment sheet keeps payment kind, store name, account number in note, and skips list dumps', () => {
+  const paymentSheet = [
+    'পেমেন্ট',
+    'বন্ধ',
+    'একাউন্ট',
+    'Alif Store',
+    '01700112244',
+    'সময়',
+    '06:53pm 29/12/26',
+    'পরিমাণ',
+    '৳200.00',
+    'চার্জ',
+    '৳0.00',
+    'ট্রানজেকশন আইডি',
+    'DLT2TEST01',
+    'রেফারেন্স',
+    'Groceries',
+    'শেয়ার',
+    'Scrim',
+  ].join('\n');
+  const listDump = [
+    'পেমেন্ট',
+    'Alif Store',
+    'TrxID : DLT2TEST01',
+    '- ৳200.00',
+    'সেন্ড মানি',
+    '01800112233',
+    'TrxID : DLS0TEST02',
+    '- ৳790.00',
+  ].join('\n');
+  const { entries } = build(
+    [
+      sms('bKash', listDump, Date.UTC(2026, 11, 30, 12, 0)),
+      sms('bKash', paymentSheet, Date.UTC(2026, 11, 30, 12, 1)),
+    ],
+    [],
+  );
+  assert.equal(entries.length, 1);
+  const e = entries[0];
+  assert.equal(e.kind, 'payment');
+  assert.equal(e.direction, 'out');
+  assert.equal(e.name, 'Alif Store');
+  assert.equal(e.note, 'Groceries · 01700112244');
+  assert.equal(e.amount, 20000);
+  assert.equal(e.fee, 0);
+  assert.equal(e.trxId, 'DLT2TEST01');
+});
+
+test('authoritative SMS with balance upgrades earlier Accessibility receipt with same TrxID', () => {
+  const receiptFirst = sms(
+    'bKash',
+    [
+      'সেন্ড মানি',
+      'একাউন্ট',
+      'Demo Friend',
+      '01700998877',
+      'সময়',
+      '05:17pm 30/12/26',
+      'পরিমাণ',
+      '৳100.00',
+      'চার্জ',
+      '৳5.00',
+      'ট্রানজেকশন আইডি',
+      'MERGE001TEST',
+      'রেফারেন্স',
+      'Tea split',
+      'শেয়ার',
+    ].join('\n'),
+    Date.UTC(2026, 11, 30, 11, 17, 2),
+  );
+  const smsLater = sms(
+    'bKash',
+    'Send Money Tk 100.00 to 01700998877 successful. Fee Tk 5.00. Balance Tk 1,250.50. TrxID MERGE001TEST at 30/12/2026 17:17',
+    Date.UTC(2026, 11, 30, 11, 17, 40),
+  );
+  const { entries, balances } = build([receiptFirst, smsLater], []);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].trxId, 'MERGE001TEST');
+  assert.equal(entries[0].name, 'Demo Friend');
+  assert.equal(entries[0].note, 'Tea split · 01700998877');
+  assert.equal(entries[0].fee, 500);
+  assert.equal(balances.bkash.amount, 125050);
+  assert.equal(balances.bkash.estimated, false);
+});
+
+test('multi-SIM bKash splits balances by subId and leaves no-SIM alerts unlinked', () => {
+  const sim1 = {
+    ...sms(
+      'bKash',
+      'Send Money Tk 100.00 to 01700000011 successful. Fee Tk 0.00. Balance Tk 1,000.00. TrxID SIM1AAAA01 at 30/12/2026 10:00',
+      Date.UTC(2026, 11, 30, 4, 0),
+    ),
+    subId: 1,
+  };
+  const sim2 = {
+    ...sms(
+      'bKash',
+      'Payment Tk 200.00 to Shop A successful. Fee Tk 0.00. Balance Tk 2,500.00. TrxID SIM2AAAA02 at 30/12/2026 10:05',
+      Date.UTC(2026, 11, 30, 4, 5),
+    ),
+    subId: 2,
+  };
+  // Notification without subId must NOT corrupt either SIM when 2 SIMs exist.
+  const notifNoSim = sms('bKash', 'Payment Successful\nYou have paid Tk 50.00 to Tea Shop.', Date.UTC(2026, 11, 30, 4, 10));
+  const { accounts, balances, entries } = build([sim1, sim2, notifNoSim], []);
+  const bkashAccts = accounts.filter((a) => a.wallet === 'bkash');
+  assert.equal(bkashAccts.length, 2);
+  assert.equal(bkashAccts[0].label, 'bKash · SIM 1');
+  assert.equal(bkashAccts[0].amount, 100000);
+  assert.equal(bkashAccts[1].label, 'bKash · SIM 2');
+  assert.equal(bkashAccts[1].amount, 250000);
+  assert.equal(balances.bkash.amount, 350000);
+  assert.equal(balances.bkash.estimated, false);
+  const unlinked = entries.find((e) => e.name === 'Tea Shop');
+  assert.equal(unlinked.accountKey, '');
+});
+
+test('multi-account bank splits by masked A/C suffix and excludes credit card limits from Total bank', () => {
+  const acct1 = sms(
+    'BRAC BANK',
+    'Your A/C ***1234 credited BDT 10,000.00 from Salary. Avl Bal BDT 15,000.00.',
+    Date.UTC(2026, 11, 30, 4, 0),
+  );
+  const acct2 = sms(
+    'BRAC BANK',
+    'Your A/C ***5678 debited BDT 1,000.00 at Shop B. Avl Bal BDT 8,000.00.',
+    Date.UTC(2026, 11, 30, 4, 5),
+  );
+  const card = sms(
+    'BRAC BANK',
+    'Your Credit Card ending 4321 debited BDT 500.00 at Cafe C. Avl Limit BDT 50,000.00.',
+    Date.UTC(2026, 11, 30, 4, 10),
+  );
+  const { accounts, balances, bankBalances } = build([acct1, acct2, card], []);
+  assert.equal(bankBalances.length, 2);
+  assert.equal(balances.bank.amount, 2300000); // 15,000 + 8,000 ONLY (excludes 50,000 credit limit!)
+  const cardAcct = accounts.find((a) => a.isCard);
+  assert.ok(cardAcct);
+  assert.equal(cardAcct.label, 'BRAC Bank Card ·•4321');
 });
