@@ -15,7 +15,21 @@ Turn wallet and bank SMS/notifications into a clean breakdown of remaining balan
 [![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=flat-square)](https://reactnative.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square)](https://www.typescriptlang.org)
 
-[Download APK](https://github.com/syedmahi-dev/hisab/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Build from Source](#build-from-source) · [Architecture](#architecture) · [Releases](#releases)
+[Download APK](https://github.com/syedmahi-dev/hisab/releases/latest) · [Promo Video](#promo-video) · [Screenshots](#screenshots) · [Features](#features) · [Build from Source](#build-from-source) · [Architecture](#architecture) · [Releases](#releases)
+
+</div>
+
+---
+
+## Promo Video
+
+<div align="center">
+
+<a href="https://github.com/syedmahi-dev/hisab/releases/download/v1.7.0/hisab-promo.mp4">
+  <img src="assets/screenshots/promo-poster.png" alt="Hisab promo video" width="100%" />
+</a>
+
+<sub><b><a href="https://github.com/syedmahi-dev/hisab/releases/download/v1.7.0/hisab-promo.mp4">▶ Watch / Download Promo Video (0:43 · 1080p MP4)</a></b><br />Actual app screens · Demo data</sub>
 
 </div>
 
