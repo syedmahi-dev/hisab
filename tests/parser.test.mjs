@@ -417,13 +417,19 @@ test('BD bank Available Amount, Current Balance, and trailing BDT balance format
 
 test('English and Bangla confirmed push notifications parse while promos stay skipped', () => {
   const enNotif = sms('bKash', 'Payment Successful\nYou have paid Tk 250.00 to Demo Cafe.', NOW);
+  const shortPaid = sms('bKash', 'Paid Tk 120.00 to Corner Tea.', NOW + 20000);
+  const shortSent = sms('bKash', 'Sent Tk 500.00 to 01711002233.', NOW + 30000);
+  const shortCompleted = sms('bKash', 'Payment of Tk 300.00 to Book Shop completed.', NOW + 40000);
   const bnNotif = sms('bKash', 'পেমেন্ট সফল\nআপনি Alif Store কে ৳২০০.০০ পেমেন্ট করেছেন।', NOW + 60000);
   const promo = sms('bKash', 'Payment Successful offer! Enjoy up to Tk 500 cashback discount today. Tap to avail.', NOW + 120000);
-  const { entries } = build([enNotif, bnNotif, promo], []);
-  assert.equal(entries.length, 2);
+  const { entries } = build([enNotif, shortPaid, shortSent, shortCompleted, bnNotif, promo], []);
+  assert.equal(entries.length, 5);
   assert.equal(entries.find((e) => e.amount === 20000).name, 'Alif Store');
   assert.equal(entries.find((e) => e.amount === 20000).kind, 'payment');
   assert.equal(entries.find((e) => e.amount === 25000).name, 'Demo Cafe');
+  assert.equal(entries.find((e) => e.amount === 12000).kind, 'payment');
+  assert.equal(entries.find((e) => e.amount === 50000).kind, 'sent');
+  assert.equal(entries.find((e) => e.amount === 30000).kind, 'payment');
 });
 
 test('SMS-first deduplication replaces nearby notification without TrxID', () => {

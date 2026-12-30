@@ -8,7 +8,7 @@
 
 Turn wallet and bank SMS/notifications into a clean breakdown of remaining balance across accounts, money in, money out, and where your money actually went — with **zero internet permission**.
 
-[![Version](https://img.shields.io/badge/version-1.5.4-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.5.5-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -108,6 +108,7 @@ All SMS, notifications, rules, categories, and manual entries are stored solely 
    - Then go to **Permissions → SMS → Allow**.
    - On **Xiaomi / Redmi / Poco** phones, also enable **Service SMS** under *Other permissions*.
 4. *(Optional)* Enable **Notification access** from the Home banner to capture in-app bKash, Nagad, Rocket, and Bangladesh bank app push notifications.
+   - On **Xiaomi / Redmi / Poco (MIUI)** phones, also set **App Info → Hisab → Battery saver → No restrictions** and turn **Autostart → ON** so MIUI never disconnects the notification listener in the background. (If Android ever drops the binding, Hisab auto-requests a rebind and shows a **Payment alerts paused** banner on Home.)
 
 ---
 
@@ -238,6 +239,7 @@ npm test
 
 | Version | Highlights |
 | :--- | :--- |
+| **[v1.5.5](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.5)** | **Notification listener reliability & parser fix:** live `isConnected` tracking, auto-`requestRebind()` on connect/disconnect/startup, `activeNotifications` rescan on rebind, 25-item queue dedup, expanded extras fallback (`EXTRA_TITLE_BIG`, `EXTRA_SUB_TEXT`, `tickerText`), **Payment alerts paused** Home banner when Android/MIUI drops the listener, and broadened `CONFIRMED_NOTIF` regex for short English/Bangla push receipts (fixed `\b` boundary bug). |
 | **[v1.5.4](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.4)** | **Expandable Dynamic Status Island**, **Top island / Bottom card** prompt position toggle in Settings, live SMS/notification arrival alerts with **View** & inline **Undo**, curated notices for Add/Edit Entry, Paste SMS, Check Messages, Pabo/Dibo, and custom categories; **Apple-style swinging padlock unlock** & zoom-out exit; **Sheet/card opening jitter fix** (memoized classifier/icons, `React.memo` list rows, GPU-only sheet motion); **Fingerprint calibration stage** & bespoke `Toggle`/`Segmented`/`Reveal` micro-interactions (`v1.5.2`–`v1.5.4`). |
 | **[v1.5.1](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.1)** | **Fingerprint / biometric unlock** (`expo-local-authentication`) with PIN fallback, full **PinLock** state machine (cold-launch lock, privacy curtain, verified Change/Turn off, 5-try 30s cooldown, green check success), sliders **Settings** icon & **About & developer** split, `Available Amount:` bank parser fix, and real-device **README screenshots**. |
 | **[v1.5.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.5.0)** | Unified **Remaining balance** card with eye toggle & `SMS`/`Est.` roll-forward, Bangla/English notification capture, SMS-first dedup, floating **Quick-Classify Toast** & **Pabo/Dibo** tracker, custom transaction type ML, green/red cashflow & tap-to-pin chart, and fluid 60fps tab/sheet transitions. |

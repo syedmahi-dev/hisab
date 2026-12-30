@@ -41,6 +41,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
     canRead,
     allowed,
     notifAllowed,
+    notifConnected,
     notifBannerDismissed,
     refreshing,
     pullRefresh,
@@ -411,6 +412,16 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
           action={str.enable}
           onPress={hisab.openNotifSettings}
           onDismiss={hisab.dismissNotifBanner}
+        />
+      )}
+      {canRead && notifAllowed && !notifConnected && (
+        <Banner
+          tone="warning"
+          icon="tocheck"
+          title={str.alertsPaused}
+          text={str.alertsPausedDesc}
+          action={str.reconnect}
+          onPress={hisab.reconnectNotifications}
         />
       )}
       {toCheck.length > 0 && (

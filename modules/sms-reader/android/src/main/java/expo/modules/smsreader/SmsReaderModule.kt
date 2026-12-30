@@ -59,6 +59,17 @@ class SmsReaderModule : Module() {
       return@Function enabled?.contains(context.packageName) == true
     }
 
+    Function("isNotificationListenerConnected") {
+      return@Function WalletNotificationListener.isConnected
+    }
+
+    Function("requestNotificationRebind") {
+      val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+      if (enabled?.contains(context.packageName) == true && !WalletNotificationListener.isConnected) {
+        WalletNotificationListener.requestRebind(context)
+      }
+    }
+
     Function("openNotificationSettings") {
       val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -68,6 +79,10 @@ class SmsReaderModule : Module() {
     OnStartObserving("onSms") {
       WalletNotificationListener.onNewNotification = {
         sendEvent("onSms", mapOf("changed" to true))
+      }
+      val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+      if (enabled?.contains(context.packageName) == true && !WalletNotificationListener.isConnected) {
+        WalletNotificationListener.requestRebind(context)
       }
       try {
         context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)

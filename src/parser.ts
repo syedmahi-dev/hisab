@@ -181,7 +181,7 @@ const TRX_ID = /T(?:rx|xn)\s?ID\s*:?\s*([A-Z0-9]{6,})/i;
 const PROMO =
   /\b(?:offer|promo|win\s+up|chance\s+to|up\s+to|enjoy|avail|campaign|discount|voucher|coupon|hurry|limited\s+time|dial\s+\*|tap\s+to|get\s+tk|get\s+bdt)\b/i;
 const CONFIRMED_NOTIF =
-  /\b(?:payment\s+successful|send\s?money\s+successful|cash[\s-]?out\s+successful|cash[\s-]?in\s+successful|money\s+received|transaction\s+successful|you\s+have\s+(?:paid|sent|received)|has\s+been\s+(?:paid|sent|received|credited|debited|withdrawn|deposited|completed)|is\s+successful|was\s+successful)\b|সফল|পেমেন্ট\s+করেছেন|পাঠিয়েছেন|পেয়েছেন|ক্যাশ\s*আউট\s+করেছেন/i;
+  /\b(?:payment\s+(?:successful|completed?)|send\s?money\s+(?:successful|completed?)|cash[\s-]?out\s+(?:successful|completed?)|cash[\s-]?in\s+(?:successful|completed?)|money\s+(?:received|sent)|transaction\s+(?:successful|completed?)|you\s+(?:have\s+)?(?:paid|sent|received|cashed\s*out|cashed\s*in)|has\s+been\s+(?:paid|sent|received|credited|debited|withdrawn|deposited|completed)|is\s+successful|was\s+successful|successfully\s+(?:paid|sent|received|completed|recharged))\b|\b(?:paid|sent|received)\s+(?:tk\.?|bdt|৳)\s*\d|\b(?:payment|send\s?money|cash[\s-]?out|cash[\s-]?in|transaction)\s+of\s+[^\n]{1,80}?\bcompleted?\b|সফল|সম্পন্ন|পেমেন্ট\s+করেছেন|পাঠিয়েছেন|পেয়েছেন|ক্যাশ\s*আউট\s+করেছেন|ক্যাশ\s*ইন\s+করেছেন/i;
 
 // From the first of these words on, the SMS only gives extra details.
 // I can type anything after "Ref", so that part never decides what the message means.

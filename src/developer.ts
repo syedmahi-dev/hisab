@@ -7,5 +7,5 @@ export const developer = {
   email: 'info@syedmahi.me', // for example 'you@example.com'
   facebook: '', // for example 'https://facebook.com/yourname'
   website: 'https://syedmahi.me', // for example 'https://yourwebsite.com'
-  version: '1.5.4',
+  version: '1.5.5',
 };

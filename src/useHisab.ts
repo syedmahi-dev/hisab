@@ -131,6 +131,7 @@ export function useHisab(options?: HisabOptions) {
   const [phase, setPhase] = useState<Phase>('starting');
   const [allowed, setAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
+  const [notifConnected, setNotifConnected] = useState(true);
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => db.getSetting('notif_dismissed') === '1');
   const [promptPosition, setPromptPositionState] = useState<PromptPosition>(() =>
     db.getSetting('prompt_position') === 'bottom' ? 'bottom' : 'top',
@@ -247,8 +248,15 @@ export function useHisab(options?: HisabOptions) {
     }
     const ok = await PermissionsAndroid.check(READ_SMS);
     const notifOk = SmsReader?.isNotificationAccessEnabled() ?? false;
+    let connected = notifOk ? (SmsReader?.isNotificationListenerConnected() ?? false) : false;
+    if (notifOk && !connected && SmsReader) {
+      SmsReader.requestNotificationRebind();
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      connected = SmsReader.isNotificationListenerConnected();
+    }
     setAllowed(ok);
     setNotifAllowed(notifOk);
+    setNotifConnected(connected);
     if (ok || notifOk) return sync({ sms: ok, notif: notifOk });
     setPhase((now) => (now === 'blocked' ? now : started ? 'ready' : 'welcome'));
     return 0;
@@ -298,6 +306,7 @@ export function useHisab(options?: HisabOptions) {
     phase,
     allowed,
     notifAllowed,
+    notifConnected,
     notifBannerDismissed,
     promptPosition,
     setPromptPosition: (next: PromptPosition) => {
@@ -519,6 +528,10 @@ export function useHisab(options?: HisabOptions) {
     check,
     allow,
     openNotifSettings: () => SmsReader?.openNotificationSettings(),
+    reconnectNotifications: () => {
+      SmsReader?.requestNotificationRebind();
+      SmsReader?.openNotificationSettings();
+    },
     skip,
     save: (entry: Manual, category?: string | null): number => {
       const id = db.saveManual(entry);

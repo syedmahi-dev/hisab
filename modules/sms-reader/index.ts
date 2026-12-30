@@ -6,6 +6,8 @@ declare class SmsReaderModule extends NativeModule<{ onSms: () => void }> {
   read(senders: string[], after: number): Promise<RawSms[]>;
   drainNotifications(): Promise<RawSms[]>;
   isNotificationAccessEnabled(): boolean;
+  isNotificationListenerConnected(): boolean;
+  requestNotificationRebind(): void;
   openNotificationSettings(): void;
 }
 

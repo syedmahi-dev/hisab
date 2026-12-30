@@ -1,32 +1,67 @@
 package expo.modules.smsreader
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Captures incoming push notifications from bKash, Nagad, and Rocket apps offline.
+// Captures incoming push notifications from bKash, Nagad, Rocket, and BD bank apps offline.
 // Stores only wallet notifications in a local SharedPreferences queue until the JS layer drains them.
 class WalletNotificationListener : NotificationListenerService() {
+  override fun onListenerConnected() {
+    super.onListenerConnected()
+    isConnected = true
+    // Pick up any active wallet notifications already sitting in the shade when rebinding.
+    var addedAny = false
+    try {
+      activeNotifications?.forEach { sbn ->
+        if (enqueue(sbn)) addedAny = true
+      }
+    } catch (_: Exception) {
+      // OEM builds may restrict activeNotifications briefly during bind.
+    }
+    if (addedAny) {
+      onNewNotification?.invoke()
+    }
+  }
+
+  override fun onListenerDisconnected() {
+    super.onListenerDisconnected()
+    isConnected = false
+    requestRebind(applicationContext)
+  }
+
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
-    val pkg = sbn?.packageName ?: return
-    val sender = PACKAGES[pkg] ?: return
-    val notification = sbn.notification ?: return
-    if ((notification.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT)) != 0) return
-    val extras = notification.extras ?: return
+    if (enqueue(sbn)) {
+      onNewNotification?.invoke()
+    }
+  }
+
+  private fun enqueue(sbn: StatusBarNotification?): Boolean {
+    val pkg = sbn?.packageName ?: return false
+    val sender = PACKAGES[pkg] ?: return false
+    val notification = sbn.notification ?: return false
+    if ((notification.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT)) != 0) return false
+    val extras = notification.extras ?: return false
+
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+    val titleBig = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
     val plainText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+    val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
     val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
       ?.mapNotNull { it?.toString()?.trim()?.takeIf { line -> line.isNotEmpty() } }
       .orEmpty()
+    val ticker = notification.tickerText?.toString()?.trim().orEmpty()
 
     val parts = LinkedHashSet<String>()
+    val bestTitle = titleBig.ifEmpty { title }
     val firstDetail = bigText.ifEmpty { plainText.ifEmpty { textLines.firstOrNull().orEmpty() } }
-    if (title.isNotEmpty() && (firstDetail.isEmpty() || !firstDetail.startsWith(title, ignoreCase = true))) {
-      parts.add(title)
+    if (bestTitle.isNotEmpty() && (firstDetail.isEmpty() || !firstDetail.startsWith(bestTitle, ignoreCase = true))) {
+      parts.add(bestTitle)
     }
     if (bigText.isNotEmpty()) {
       parts.add(bigText)
@@ -38,8 +73,11 @@ class WalletNotificationListener : NotificationListenerService() {
         parts.add(line)
       }
     }
+    if (parts.isEmpty() && subText.isNotEmpty()) parts.add(subText)
+    if (parts.isEmpty() && ticker.isNotEmpty()) parts.add(ticker)
+
     val body = parts.joinToString("\n").trim()
-    if (body.isEmpty()) return
+    if (body.isEmpty()) return false
 
     val postTime = sbn.postTime
     synchronized(lock) {
@@ -49,15 +87,16 @@ class WalletNotificationListener : NotificationListenerService() {
       } catch (_: Exception) {
         JSONArray()
       }
-      if (arr.length() > 0) {
-        val last = arr.optJSONObject(arr.length() - 1)
+      // Deduplicate against recent entries so activeNotifications rescans never queue twice.
+      val startIdx = (arr.length() - 25).coerceAtLeast(0)
+      for (i in startIdx until arr.length()) {
+        val prev = arr.optJSONObject(i) ?: continue
         if (
-          last != null &&
-          last.optString("sender") == sender &&
-          last.optString("body") == body &&
-          kotlin.math.abs(postTime - last.optLong("time")) <= 3000L
+          prev.optString("sender") == sender &&
+          prev.optString("body") == body &&
+          kotlin.math.abs(postTime - prev.optLong("time")) <= 5000L
         ) {
-          return
+          return false
         }
       }
       arr.put(
@@ -77,8 +116,7 @@ class WalletNotificationListener : NotificationListenerService() {
       }
       prefs.edit().putString(KEY, trimmed.toString()).apply()
     }
-
-    onNewNotification?.invoke()
+    return true
   }
 
   companion object {
@@ -102,7 +140,18 @@ class WalletNotificationListener : NotificationListenerService() {
     )
 
     @Volatile
+    var isConnected: Boolean = false
+
+    @Volatile
     var onNewNotification: (() -> Unit)? = null
+
+    fun requestRebind(context: Context) {
+      try {
+        requestRebind(ComponentName(context, WalletNotificationListener::class.java))
+      } catch (_: Exception) {
+        // Ignore on devices where notification listener access was revoked or restricted.
+      }
+    }
 
     fun drain(context: Context): List<Map<String, Any>> {
       val out = mutableListOf<Map<String, Any>>()
