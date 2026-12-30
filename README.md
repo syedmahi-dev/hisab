@@ -26,10 +26,10 @@ Turn wallet and bank SMS/notifications into a clean breakdown of remaining balan
 <div align="center">
 
 <a href="https://github.com/syedmahi-dev/hisab/releases/download/v1.7.0/hisab-promo.mp4">
-  <img src="assets/screenshots/promo-poster.png" alt="Hisab promo video" width="100%" />
+  <img src="assets/screenshots/hisab-promo-preview.webp" alt="Hisab promo video preview" width="100%" />
 </a>
 
-<sub><b><a href="https://github.com/syedmahi-dev/hisab/releases/download/v1.7.0/hisab-promo.mp4">▶ Watch / Download Promo Video (0:43 · 1080p MP4)</a></b><br />Actual app screens · Demo data</sub>
+<sub><b><a href="https://github.com/syedmahi-dev/hisab/releases/download/v1.7.0/hisab-promo.mp4">▶ Watch / Download Full 1080p Video with Audio (0:43 · MP4)</a></b><br />Actual app screens · Demo data</sub>
 
 </div>
 
