@@ -9,6 +9,7 @@
 Turn wallet and bank SMS/notifications into a clean breakdown of remaining balance across accounts, money in, money out, and where your money actually went — with **zero internet permission**.
 
 [![Version](https://img.shields.io/badge/version-1.7.1-0E1320?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-3DDC84?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square)](https://github.com/syedmahi-dev/hisab/releases/latest)
 [![Offline](https://img.shields.io/badge/INTERNET%20permission-none-FF5FA2?style=flat-square)](#privacy--security)
 [![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat-square)](https://expo.dev)
@@ -275,6 +276,13 @@ npm test
 | **[v1.2.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.2.0)** | Pitch-Black OLED dark mode, semantic icon & state colors, 1-tap theme toggle, and calm Home hierarchy. |
 | **[v1.1.2](https://github.com/syedmahi-dev/hisab/releases/tag/v1.1.2)** | 26+ BD bank SMS & banking app notifications, Android frosted glass fix, and swipe-to-close sheets. |
 | **[v1.0.0](https://github.com/syedmahi-dev/hisab/releases/tag/v1.0.0)** | Initial offline bKash, Nagad, and Rocket SMS/notification tracker, exact paisa math, spending classification, on-device Naive Bayes ML, and zero `INTERNET` permission. |
+
+---
+
+## License
+
+Hisab is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
+Copyright © 2026 Syed Mahi.
 
 ---
 
