@@ -48,7 +48,11 @@ export type Overrides = {
   rules?: Record<string, Rule>;
   entryOverrides?: Record<string, EntryOverride>;
   kindClassifier?: KindLearner;
+  defaultAccounts?: Record<string, string>;
 };
+
+export const defaultAccountScope = (acct: Pick<AccountBalance, 'wallet' | 'bankKey'>): string =>
+  acct.wallet === 'bank' && acct.bankKey ? `bank:${acct.bankKey}` : acct.wallet;
 
 export type Entry = Omit<Manual, 'id' | 'counted'> & {
   id: string;
@@ -85,6 +89,7 @@ export type BalanceInfo = {
   anchorTime: number;
   estimated: boolean;
   deltaCount: number;
+  deltaAmount: number;
 };
 export type Balances = Partial<Record<Wallet, BalanceInfo>>;
 export type BankBalance = {
@@ -95,6 +100,7 @@ export type BankBalance = {
   anchorTime: number;
   estimated: boolean;
   deltaCount: number;
+  deltaAmount: number;
 };
 export type AccountBalance = {
   key: string;
@@ -110,6 +116,7 @@ export type AccountBalance = {
   anchorTime: number;
   estimated: boolean;
   deltaCount: number;
+  deltaAmount: number;
 };
 
 export type Sms = Pick<Manual, 'direction' | 'kind' | 'name' | 'note' | 'amount' | 'fee' | 'time'> & {
@@ -276,35 +283,66 @@ export function amountFrom(text: string): number | null {
   return /^\d{1,9}(\.\d{0,2})?$/.test(clean) ? toPaisa(clean) : null;
 }
 
-const SLASH_DATE = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/;
-const TIME_FIRST_SLASH_DATE = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})/i;
-const WORD_DATE = /(\d{1,2})-([A-Z]{3})[A-Z]*-(\d{2,4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?/i;
+const SLASH_DATE =
+  /(\d{1,2})\/(\d{1,2})\/(\d{2,4})[\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:([AP])\.?M\.?|(পূর্বাহ্ণ|অপরাহ্ণ))?/i;
+const TIME_FIRST_SLASH_DATE =
+  /(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:([AP])\.?M\.?|(পূর্বাহ্ণ|অপরাহ্ণ))?[\s,]+(\d{1,2})\/(\d{1,2})\/(\d{2,4})/i;
+const WORD_DATE = /(\d{1,2})-([A-Z]{3})[A-Z]*-(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:([AP])\.?M\.?)?/i;
 const MONTHS = 'janfebmaraprmayjunjulaugsepoctnovdec';
 
 // SMS times are Bangladesh time, which is 6 hours ahead of UTC all year.
-function dhaka(year: number, month: number, day: number, hour: number, minute: number): number | null {
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
-  return Date.UTC(year, month - 1, day, hour - 6, minute);
+function dhaka(year: number, month: number, day: number, hour: number, minute: number, second = 0): number | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+  return Date.UTC(year, month - 1, day, hour - 6, minute, second);
+}
+
+function to24Hour(rawHour: number, enHalf?: string, bnHalf?: string): number {
+  if (enHalf) {
+    const isPm = enHalf.toLowerCase() === 'p';
+    return (rawHour % 12) + (isPm ? 12 : 0);
+  }
+  if (bnHalf) {
+    const isPm = bnHalf === 'অপরাহ্ণ';
+    return (rawHour % 12) + (isPm ? 12 : 0);
+  }
+  return rawHour;
 }
 
 // bKash and Nagad write 08/12/2026 12:02. bKash push pings write 05:17pm 30/12/2026. Rocket writes 28-DEC-26 11:30:50 am.
 function timeIn(text: string): number | null {
   const tf = TIME_FIRST_SLASH_DATE.exec(text);
   if (tf) {
-    const half = (tf[3] ?? '').toLowerCase();
-    const hour = half ? (Number(tf[1]) % 12) + (half === 'pm' ? 12 : 0) : Number(tf[1]);
-    const year = tf[6].length === 2 ? 2000 + Number(tf[6]) : Number(tf[6]);
-    return dhaka(year, Number(tf[5]), Number(tf[4]), hour, Number(tf[2]));
+    const hour = to24Hour(Number(tf[1]), tf[4], tf[5]);
+    const year = tf[8].length === 2 ? 2000 + Number(tf[8]) : Number(tf[8]);
+    return dhaka(year, Number(tf[7]), Number(tf[6]), hour, Number(tf[2]), tf[3] ? Number(tf[3]) : 0);
   }
   const a = SLASH_DATE.exec(text);
-  if (a) return dhaka(Number(a[3]), Number(a[2]), Number(a[1]), Number(a[4]), Number(a[5]));
+  if (a) {
+    const hour = to24Hour(Number(a[4]), a[7], a[8]);
+    const year = a[3].length === 2 ? 2000 + Number(a[3]) : Number(a[3]);
+    return dhaka(year, Number(a[2]), Number(a[1]), hour, Number(a[5]), a[6] ? Number(a[6]) : 0);
+  }
   const b = WORD_DATE.exec(text);
   if (!b) return null;
   const place = MONTHS.indexOf(b[2].toLowerCase());
   const year = b[3].length === 2 ? 2000 + Number(b[3]) : Number(b[3]);
-  const half = (b[6] ?? '').toLowerCase();
-  const hour = half ? (Number(b[4]) % 12) + (half === 'pm' ? 12 : 0) : Number(b[4]);
-  return dhaka(year, place % 3 === 0 ? place / 3 + 1 : 0, Number(b[1]), hour, Number(b[5]));
+  const hour = to24Hour(Number(b[4]), b[7]);
+  return dhaka(year, place % 3 === 0 ? place / 3 + 1 : 0, Number(b[1]), hour, Number(b[5]), b[6] ? Number(b[6]) : 0);
+}
+
+// Guards against future-shifted parsed timestamps and preserves sub-minute ordering for live SMS.
+function resolveTime(text: string, received: number): number {
+  const parsed = timeIn(text);
+  if (parsed === null) return received;
+  if (parsed > received + 15 * 60_000) {
+    const shifted = parsed - 12 * 3600_000;
+    if (shifted >= received - 30 * 60_000 && shifted <= received + 15 * 60_000) return shifted;
+    return received;
+  }
+  if (parsed % 60_000 === 0 && Math.abs(parsed - received) < 2 * 60_000 && received >= parsed) {
+    return received;
+  }
+  return parsed;
 }
 
 const PUSH_PING_KINDS: [Kind, RegExp][] = [
@@ -459,7 +497,7 @@ function readReceiptSheet(text: string, received: number): Sms | null {
   if (amount === null || amount <= 0) return null;
   if (!trxId) trxId = (TRX_ID.exec(text)?.[1] ?? '').toUpperCase();
   if (!trxId) return null;
-  if (time === null) time = timeIn(text) ?? received;
+  if (time === null) time = resolveTime(text, received);
 
   const cleanAccount = accountNumber && accountNumber !== name ? accountNumber.trim() : '';
   const detailsNote = [ref, cleanAccount].filter(Boolean).join(' · ');
@@ -584,13 +622,13 @@ export function readSms(body: string, received: number): Sms {
     note: '',
     amount: toPaisa(matchMoney(AMOUNT_LINE, text) ?? (first ? (first[1] ?? first[2]) : undefined)) ?? 0,
     fee: toPaisa(matchMoney(FEE, text)) ?? 0,
-    time: timeIn(text) ?? received,
+    time: resolveTime(text, received),
     balance: toPaisa(BALANCE.exec(text)?.[1]),
     trxId: (TRX_ID.exec(text)?.[1] ?? '').toUpperCase(),
   };
-  if (!first) return sms;
+  if (!first) return { ...sms, balance: null };
   // Never parse scrolling multi-transaction list dumps (prevents mixing rows & leaking UI labels).
-  if (countDistinctTrxIds(text) > 1) return sms;
+  if (countDistinctTrxIds(text) > 1) return { ...sms, balance: null };
   // Prefer strict labeled reader for single opened Flutter receipt sheets (bKash/Nagad/Rocket).
   const sheet = readReceiptSheet(text, received);
   if (sheet) return sheet;
@@ -598,7 +636,7 @@ export function readSms(body: string, received: number): Sms {
   const cut = text.search(DETAILS);
   const main = cut < 0 ? text : text.slice(0, cut);
   if (CAME_BACK.test(main)) return { ...sms, result: 'back' };
-  if (FAILED.test(main) || RESERVED.test(main) || OTP.test(text)) return sms;
+  if (FAILED.test(main) || RESERVED.test(main) || OTP.test(text)) return { ...sms, balance: null };
 
   const end = first.index + first[0].length;
   const type = typeOf(text.slice(0, first.index).trim() || text.slice(end, end + 40)) ?? typeOf(main);
@@ -608,7 +646,7 @@ export function readSms(body: string, received: number): Sms {
   const confirmedNotif = (CONFIRMED_NOTIF.test(text) || CONFIRMED_NOTIF_BN.test(text)) && !PROMO.test(text);
   // Offers and codes have no transaction ID. Cashback/bank alerts have balance; confirmed push notifications may omit both.
   if (!sms.trxId && !(type === 'in' && sms.balance !== null) && !confirmedRecharge && !isBankAlert && !confirmedNotif) {
-    return sms;
+    return { ...sms, balance: null };
   }
   if (!type) return { ...sms, result: 'check' };
   const described = describe(type, text, main);
@@ -632,23 +670,40 @@ const MFS_LABEL: Record<Exclude<Wallet, 'bank' | 'cash'>, string> = {
 };
 
 const CREDIT_CARD_RE =
-  /\b(?:credit\s+card|card\s+(?:ending|no\.?|number|#)|avail(?:able)?\s+(?:credit\s+)?limit|credit\s+limit|card\s+limit)\b/i;
+  /(?:\bcredit\s+card\b|\b(?:avail(?:able)?\s+)?(?:credit|card)\s+limit\b|\bavl\.?\s*limit\b)/i;
 
 export function isCreditCardMessage(text: string): boolean {
+  if (/\bdebit\s+card\b/i.test(text)) return false;
   return CREDIT_CARD_RE.test(text);
 }
 
-// Extracts masked bank A/C or card last 3-6 digits (e.g. A/C ***1234, Card ending 4567).
+// Extracts masked bank A/C or card last 3-6 digits, preferring owner/source clauses over recipient accounts.
 export function extractAccountSuffix(text: string): string | undefined {
   const clean = toAsciiDigits(text);
+  const owner =
+    /\byour\s+(?:credit\s+|debit\s+)?(?:a\/c|acct?|account|card)\s*(?:no\.?|number|ending|#|is|:)?\s*(?:[*xX•.-]+\s*)+(\d{3,6})\b/i.exec(clean) ??
+    /\b(?:from|debited\s+from|credited\s+to)\s+(?:your\s+)?(?:a\/c|acct?|account|card)\s*(?:no\.?|number|ending|#|is|:)?\s*(?:[*xX•.-]+\s*)+(\d{3,6})\b/i.exec(clean) ??
+    /\byour\s+(?:credit\s+|debit\s+)?(?:card|a\/c|account)\s+ending\s*(?:in|:)?\s*(\d{3,6})\b/i.exec(clean);
+  if (owner) return owner[1];
+  const scrubbed = clean.replace(/\bto\s+(?:beneficiary\s+)?(?:a\/c|acct?|account)\s*(?:no\.?|number|#|:)?\s*(?:[*xX•.-]+\s*)+\d{3,6}\b/gi, '');
   const m =
-    /\b(?:a\/c|acct?|account|card)\s*(?:no\.?|number|ending|#|is|:)?\s*(?:[*xX•.-]+\s*)+(\d{3,6})\b/i.exec(clean) ??
-    /\b(?:card\s+ending|a\/c\s+ending|account\s+ending)\s*(?:in|:)?\s*(\d{3,6})\b/i.exec(clean) ??
-    /(?:[*xX•]{2,})(\d{3,6})\b/.exec(clean);
+    /\b(?:a\/c|acct?|account|card)\s*(?:no\.?|number|ending|#|is|:)?\s*(?:[*xX•.-]+\s*)+(\d{3,6})\b/i.exec(scrubbed) ??
+    /\b(?:card\s+ending|a\/c\s+ending|account\s+ending)\s*(?:in|:)?\s*(\d{3,6})\b/i.exec(scrubbed) ??
+    /(?:[*xX•]{2,})(\d{3,6})\b/.exec(scrubbed);
   if (!m) return undefined;
   const digits = m[1];
   // Never confuse a BD mobile number fragment with a short 4-digit account suffix unless masked.
   return digits.length >= 3 && digits.length <= 6 ? digits : undefined;
+}
+
+const ADD_MONEY_RE = /\b(?:add\s+money|ibanking|bank\s+to\s+(?:bkash|nagad|rocket)|deposit\s+from\s+ibanking)\b/i;
+
+function sourceBankKeyOf(text: string): string | null {
+  if (!ADD_MONEY_RE.test(text)) return null;
+  for (const [re, label] of BANK_LABELS) {
+    if (re.test(text)) return label.toLowerCase();
+  }
+  return null;
 }
 
 type Anchor = {
@@ -736,11 +791,12 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
 
   // Discover distinct SIM slots per MFS wallet and distinct A/C / Card accounts per bank.
   const mfsSubs = new Map<Wallet, number[]>();
+  const anchoredMfsSubs = new Map<Wallet, number[]>();
   const bankSuffixes = new Map<string, Set<string>>();
   const cardSuffixes = new Map<string, Set<string>>();
 
   for (const p of parsed) {
-    if (p.sms.result === 'skip' && p.sms.balance === null) continue;
+    if (p.sms.result === 'skip') continue;
     if (p.wallet === 'bank' && p.bankKey) {
       if (p.accountSuffix) {
         const target = p.isCard ? cardSuffixes : bankSuffixes;
@@ -758,6 +814,14 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
         list.sort((a, b) => a - b);
         mfsSubs.set(p.wallet, list);
       }
+      if (p.sms.balance !== null) {
+        const aList = anchoredMfsSubs.get(p.wallet) ?? [];
+        if (!aList.includes(p.subId)) {
+          aList.push(p.subId);
+          aList.sort((a, b) => a - b);
+          anchoredMfsSubs.set(p.wallet, aList);
+        }
+      }
     }
   }
 
@@ -766,7 +830,11 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     const subs = mfsSubs.get(wallet) ?? [];
     if (subs.length <= 1) return wallet;
     if (subId !== null) return `${wallet}:sub:${subId}`;
-    return ''; // Ambiguous across 2+ SIMs — leave unlinked rather than corrupting the wrong SIM.
+    const anchoredSubs = anchoredMfsSubs.get(wallet) ?? [];
+    if (anchoredSubs.length === 1) return `${wallet}:sub:${anchoredSubs[0]}`;
+    const def = overrides?.defaultAccounts?.[wallet];
+    if (def && subs.some((s) => `${wallet}:sub:${s}` === def)) return def;
+    return ''; // Ambiguous across 2+ anchored SIMs; leave unlinked rather than corrupting the wrong SIM.
   };
 
   const bankAccountKey = (
@@ -786,7 +854,12 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     if (suffix) return `bank:${bankKey}:${suffix}`;
     const accts = bankSuffixes.get(bankKey);
     if (accts && accts.size === 1) return `bank:${bankKey}:${[...accts][0]}`;
-    return accts && accts.size > 1 ? '' : `bank:${bankKey}`;
+    if (accts && accts.size > 1) {
+      const def = overrides?.defaultAccounts?.[`bank:${bankKey}`];
+      if (def && [...accts].some((s) => `bank:${bankKey}:${s}` === def)) return def;
+      return '';
+    }
+    return `bank:${bankKey}`;
   };
 
   const labelForAccountKey = (key: string, wallet: Wallet, bankName?: string, subId?: number, suffix?: string, isCard?: boolean) => {
@@ -850,7 +923,6 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       continue;
     }
     if (sms.result === 'skip') {
-      setAnchor(null);
       if (wallet !== 'bank') {
         const ping = readPushPing(m.body, m.time);
         if (ping) rawPings.push({ id: m.id, wallet, body: m.body, ...ping });
@@ -1007,13 +1079,17 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     const entryId = `h${id}`;
     const applied = applyOverride(entryId, name, note, kind, direction);
     const overrideAcct = overrides?.entryOverrides?.[entryId]?.accountKey ?? m.accountKey ?? null;
+    const subsForWallet = m.wallet === 'bank' ? [] : (mfsSubs.get(m.wallet) ?? []);
+    const defForWallet = m.wallet === 'bank' ? '' : (overrides?.defaultAccounts?.[m.wallet] ?? '');
+    const validDefForWallet =
+      defForWallet && subsForWallet.some((s) => `${m.wallet}:sub:${s}` === defForWallet) ? defForWallet : '';
     const resolvedAcct =
       overrideAcct ||
       (m.wallet === 'bank'
         ? ''
-        : (mfsSubs.get(m.wallet)?.length ?? 0) <= 1
+        : subsForWallet.length <= 1
           ? m.wallet
-          : '');
+          : validDefForWallet);
     entries.push({
       ...rest,
       ...applied,
@@ -1031,26 +1107,85 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
   const bankBalances: BankBalance[] = [];
   const accounts: AccountBalance[] = [];
   const mfsAgg = new Map<Wallet, BalanceInfo[]>();
+  const bankAnchorsByName = new Map<string, { key: string; anchor: Anchor }[]>();
+  for (const [key, anchor] of anchors) {
+    if (anchor.wallet === 'bank' && !anchor.isCard && anchor.bankKey) {
+      const list = bankAnchorsByName.get(anchor.bankKey) ?? [];
+      list.push({ key, anchor });
+      bankAnchorsByName.set(anchor.bankKey, list);
+    }
+  }
 
   for (const [accountKey, anchor] of anchors) {
     let amount = anchor.amount;
     let time = anchor.anchorTime;
     let estimated = false;
     let deltaCount = 0;
+    let deltaAmount = 0;
 
     for (const e of entries) {
       if (e.id === anchor.anchorEntryId || e.returnedAt !== null || e.maybeTwice) continue;
       if (!e.manual) {
         const meta = entryMeta.get(e.id);
-        if (!meta || meta.accountKey !== accountKey) continue;
-        if (meta.order <= anchor.anchorOrder || meta.hasBalance || e.time < anchor.anchorTime) continue;
-      } else {
-        // Manual entries only affect an account when explicitly linked (or when that wallet has only 1 account).
-        if (!e.accountKey || e.accountKey !== accountKey) continue;
-        if (e.time <= anchor.anchorTime) continue;
+        const directMatch = meta && meta.accountKey === accountKey;
+        if (directMatch) {
+          if (meta.order <= anchor.anchorOrder || meta.hasBalance || e.time < anchor.anchorTime) continue;
+          if (e.direction === 'in') {
+            amount += e.amount;
+            deltaAmount += e.amount;
+          } else {
+            const cost = e.amount + e.fee;
+            amount = Math.max(0, amount - cost);
+            deltaAmount -= cost;
+          }
+          estimated = true;
+          deltaCount += 1;
+          time = Math.max(time, e.time);
+          continue;
+        }
+        // Cross-account Add Money / iBanking source debit when the bank itself has no matching debit SMS.
+        if (
+          anchor.wallet === 'bank' &&
+          !anchor.isCard &&
+          anchor.bankKey &&
+          e.wallet !== 'bank' &&
+          e.wallet !== 'cash' &&
+          e.direction === 'in' &&
+          e.time > anchor.anchorTime
+        ) {
+          const srcBank = sourceBankKeyOf(e.sms);
+          const matchingBanks = srcBank ? bankAnchorsByName.get(srcBank) : undefined;
+          if (srcBank === anchor.bankKey && matchingBanks && matchingBanks.length === 1) {
+            const hasBankDebit = entries.some(
+              (other) =>
+                other.wallet === 'bank' &&
+                (other.bankName ?? '').toLowerCase() === srcBank &&
+                other.direction === 'out' &&
+                other.amount === e.amount &&
+                Math.abs(other.time - e.time) <= 30 * 60_000,
+            );
+            if (!hasBankDebit) {
+              amount = Math.max(0, amount - e.amount);
+              deltaAmount -= e.amount;
+              estimated = true;
+              deltaCount += 1;
+              time = Math.max(time, e.time);
+            }
+          }
+        }
+        continue;
       }
-      if (e.direction === 'in') amount += e.amount;
-      else amount = Math.max(0, amount - (e.amount + e.fee));
+      // Manual entries only affect an account when explicitly linked (or when that wallet has only 1 account).
+      if (!e.accountKey || e.accountKey !== accountKey) continue;
+      if (e.time <= anchor.anchorTime) continue;
+      if (e.direction === 'in') {
+        amount += e.amount;
+        deltaAmount += e.amount;
+      } else {
+        const cost = e.amount + e.fee;
+        amount = Math.max(0, amount - cost);
+        deltaAmount -= cost;
+      }
       estimated = true;
       deltaCount += 1;
       time = Math.max(time, e.time);
@@ -1062,6 +1197,7 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       anchorTime: anchor.anchorTime,
       estimated,
       deltaCount,
+      deltaAmount,
     };
     const acct: AccountBalance = {
       key: accountKey,
@@ -1098,6 +1234,7 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       anchorTime: Math.max(...list.map((b) => b.anchorTime)),
       estimated: list.some((b) => b.estimated),
       deltaCount: list.reduce((s, b) => s + b.deltaCount, 0),
+      deltaAmount: list.reduce((s, b) => s + b.deltaAmount, 0),
     };
   }
 
@@ -1115,11 +1252,25 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
       anchorTime: Math.max(...bankBalances.map((b) => b.anchorTime)),
       estimated: bankBalances.some((b) => b.estimated),
       deltaCount: bankBalances.reduce((sum, b) => sum + b.deltaCount, 0),
+      deltaAmount: bankBalances.reduce((sum, b) => sum + b.deltaAmount, 0),
     };
   }
 
   entries.reverse(); // so the later message comes first when two have the same minute
   entries.sort((a, b) => b.time - a.time);
+
+  // Surface entries after a wallet's earliest balance anchor that could not be matched to a specific SIM/bank account.
+  const minAnchorByWallet = new Map<Wallet, number>();
+  for (const acct of accounts) {
+    if (acct.isCard) continue;
+    const prev = minAnchorByWallet.get(acct.wallet);
+    if (prev === undefined || acct.anchorTime < prev) minAnchorByWallet.set(acct.wallet, acct.anchorTime);
+  }
+  const unlinkedEntries = entries.filter((e) => {
+    if (e.returnedAt !== null || e.maybeTwice || e.accountKey) return false;
+    const minAnchor = minAnchorByWallet.get(e.wallet);
+    return minAnchor !== undefined && e.time > minAnchor;
+  });
 
   // Suppress any hollow push ping if a real SMS/notification/manual entry exists for the same wallet within ±5 min.
   const PING_MATCH_WINDOW = 5 * 60000;
@@ -1132,5 +1283,5 @@ export function build(messages: Message[], manual: Manual[], overrides?: Overrid
     );
     if (!dup) pushPings.push(ping);
   }
-  return { entries, toCheck: toCheck.reverse(), balances, bankBalances, accounts, pushPings };
+  return { entries, toCheck: toCheck.reverse(), balances, bankBalances, accounts, unlinkedEntries, pushPings };
 }

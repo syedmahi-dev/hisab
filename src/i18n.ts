@@ -171,6 +171,19 @@ const EN = {
   unlinkedAccount: 'Unlinked account',
   ownTransferTitle: 'Own transfer',
   ownTransferDesc: 'Moves between your accounts — keeps totals accurate.',
+  includeInTotal: 'Include in total balance',
+  includeInTotalDesc: 'Turn off to hide an old or closed account from Total.',
+  notInTotalTag: 'Not in total',
+  recentTransactions: 'Recent transactions',
+  showMoreEntries: (n: number) => `Show ${n} more`,
+  showFewerEntries: 'Show fewer',
+  estDeltaTag: (delta: string) => `Est. · ${delta} since SMS`,
+  unlinkedOne: '1 entry not linked to an account · Tap to assign',
+  unlinkedMany: (n: number) => `${n} entries not linked to an account · Tap to assign`,
+  defaultAppAccount: 'Default for app receipts',
+  defaultAppAccountDesc: 'Auto-use this account for app alerts & receipts without SIM info.',
+  defaultAppTag: 'Default',
+  alwaysUseForApp: (walletName: string) => `Always use for ${walletName} app receipts`,
 };
 
 const BN: typeof EN = {
@@ -342,6 +355,19 @@ const BN: typeof EN = {
   unlinkedAccount: 'অনির্ধারিত অ্যাকাউন্ট',
   ownTransferTitle: 'নিজের ট্রান্সফার',
   ownTransferDesc: 'নিজের অ্যাকাউন্টের মধ্যে লেনদেন — মোট ঠিক রাখে।',
+  includeInTotal: 'মোট ব্যালেন্সে যোগ করুন',
+  includeInTotalDesc: 'পুরনো বা বন্ধ অ্যাকাউন্ট মোট থেকে বাদ দিতে বন্ধ করুন।',
+  notInTotalTag: 'মোটে যুক্ত নয়',
+  recentTransactions: 'সাম্প্রতিক লেনদেন',
+  showMoreEntries: (n: number) => `আরও ${n}টি দেখুন`,
+  showFewerEntries: 'কম দেখুন',
+  estDeltaTag: (delta: string) => `আনুমানিক · SMS-এর পর ${delta}`,
+  unlinkedOne: '১টি লেনদেন অ্যাকাউন্টে যুক্ত নয় · ঠিক করতে ট্যাপ করুন',
+  unlinkedMany: (n: number) => `${n}টি লেনদেন অ্যাকাউন্টে যুক্ত নয় · ঠিক করতে ট্যাপ করুন`,
+  defaultAppAccount: 'অ্যাপ রিসিটের ডিফল্ট অ্যাকাউন্ট',
+  defaultAppAccountDesc: 'SIM তথ্য ছাড়া অ্যাপ অ্যালার্ট ও রিসিটে এটি অটো ব্যবহার হবে।',
+  defaultAppTag: 'ডিফল্ট',
+  alwaysUseForApp: (walletName: string) => `${walletName} অ্যাপ রিসিটে সবসময় এটি ব্যবহার করুন`,
 };
 
 type LangCtx = { lang: Lang; setLang: (lang: Lang) => void };

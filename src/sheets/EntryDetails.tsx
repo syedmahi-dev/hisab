@@ -7,7 +7,7 @@ import type { Classifier } from '../classifier';
 import { useT } from '../i18n';
 import { type CustomCategory, Icon, resolveCategory } from '../icons';
 import { EntryTile, titleOf } from '../lists';
-import { type AccountBalance, type Entry, KIND_NAMES } from '../parser';
+import { type AccountBalance, defaultAccountScope, type Entry, KIND_NAMES } from '../parser';
 import { iconTone, useColors, WALLET_NAMES } from '../theme';
 import { Button, Fact, Money, Panel, Sheet, T, Tap, Toggle, WalletMark } from '../ui';
 
@@ -18,7 +18,9 @@ type Props = {
   loanTag?: string;
   accounts?: AccountBalance[];
   accountLabels?: Record<string, string>;
+  defaultAccounts?: Record<string, string>;
   onSelectAccount?: (accountKey: string | null) => void;
+  onSetDefaultAccount?: (scope: string, accountKey: string) => void;
   onOpenLoans?: () => void;
   onClassify: () => void;
   onToggleExcluded: (excluded: boolean) => void;
@@ -35,7 +37,9 @@ export function EntryDetails({
   loanTag,
   accounts = [],
   accountLabels = {},
+  defaultAccounts = {},
   onSelectAccount,
+  onSetDefaultAccount,
   onOpenLoans,
   onClassify,
   onToggleExcluded,
@@ -49,6 +53,7 @@ export function EntryDetails({
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
   const [pickingAccount, setPickingAccount] = useState(false);
+  const [rememberDefault, setRememberDefault] = useState(false);
   const category = resolveCategory(entry, customCategories, classifier);
   const walletAccounts = accounts.filter((a) => a.wallet === entry.wallet);
   const accountLabelOf = (key?: string | null) => {
@@ -169,35 +174,61 @@ export function EntryDetails({
           )}
         </Fact>
         {pickingAccount && showAccountPicker && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingBottom: 10 }}>
-            {walletAccounts.map((a) => {
-              const selected = entry.accountKey === a.key;
-              return (
-                <Tap
-                  key={a.key}
-                  label={accountLabels[a.key] || a.label}
-                  selected={selected}
-                  onPress={() => {
-                    onSelectAccount?.(a.key);
-                    setPickingAccount(false);
-                    onNotify?.({ kind: 'success', title: accountLabels[a.key] || a.label });
-                  }}
-                  style={{
-                    minHeight: 36,
-                    justifyContent: 'center',
-                    paddingHorizontal: 12,
-                    borderRadius: 99,
-                    borderWidth: 1,
-                    borderColor: selected ? c.button : c.edge,
-                    backgroundColor: selected ? c.button : c.fill,
-                  }}
-                >
-                  <T size={13} medium={selected} color={selected ? c.onButton : c.ink}>
-                    {accountLabels[a.key] || a.label}
+          <View style={{ gap: 8, paddingBottom: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {walletAccounts.map((a) => {
+                const selected = entry.accountKey === a.key;
+                const scope = defaultAccountScope(a);
+                const isDef = defaultAccounts[scope] === a.key;
+                return (
+                  <Tap
+                    key={a.key}
+                    label={accountLabels[a.key] || a.label}
+                    selected={selected}
+                    onPress={() => {
+                      onSelectAccount?.(a.key);
+                      if (rememberDefault && !a.isCard) {
+                        onSetDefaultAccount?.(scope, a.key);
+                      }
+                      setPickingAccount(false);
+                      onNotify?.({
+                        kind: 'success',
+                        title: accountLabels[a.key] || a.label,
+                        subtitle: rememberDefault && !a.isCard ? str.defaultAppAccount : undefined,
+                      });
+                    }}
+                    style={{
+                      minHeight: 36,
+                      justifyContent: 'center',
+                      paddingHorizontal: 12,
+                      borderRadius: 99,
+                      borderWidth: 1,
+                      borderColor: selected ? c.button : c.edge,
+                      backgroundColor: selected ? c.button : c.fill,
+                    }}
+                  >
+                    <T size={13} medium={selected} color={selected ? c.onButton : c.ink}>
+                      {isDef ? `${accountLabels[a.key] || a.label} · ${str.defaultAppTag}` : (accountLabels[a.key] || a.label)}
+                    </T>
+                  </Tap>
+                );
+              })}
+            </View>
+            {walletAccounts.length > 1 && onSetDefaultAccount && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 2 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T size={12.5} soft>
+                    {str.alwaysUseForApp(WALLET_NAMES[entry.wallet])}
                   </T>
-                </Tap>
-              );
-            })}
+                </View>
+                <Toggle
+                  label={str.alwaysUseForApp(WALLET_NAMES[entry.wallet])}
+                  value={rememberDefault}
+                  onChange={setRememberDefault}
+                  accent={c.button}
+                />
+              </View>
+            )}
           </View>
         )}
         <Fact grow label="Date">

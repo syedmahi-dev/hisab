@@ -51,6 +51,20 @@ export type ScreenProps = {
   onOpenCategory?: (categoryId?: string) => void;
 };
 
+function readDefaultAccounts(): Record<string, string> {
+  try {
+    const raw = JSON.parse(db.getSetting('default_app_accounts') ?? '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string' && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function loadSnapshot() {
   const rulesList = db.getRules();
   const overridesList = db.getEntryOverrides();
@@ -60,9 +74,10 @@ function loadSnapshot() {
   for (const o of overridesList) entryOverrides[o.entryId] = o;
   const customCategories = db.getCustomCategories();
   const accountLabels = db.getAccountLabels();
+  const defaultAccounts = readDefaultAccounts();
   const messages = db.getMessages();
   const manual = db.getManual();
-  const firstPass = build(messages, manual, { rules, entryOverrides });
+  const firstPass = build(messages, manual, { rules, entryOverrides, defaultAccounts });
   const mlEnabled = db.getSetting('ml_enabled') !== '0';
 
   const kindSamples: KindSample[] = [];
@@ -93,7 +108,7 @@ function loadSnapshot() {
     : { predictKind: () => null, taughtCount: 0 };
   const built =
     kindClassifier.taughtCount > 0
-      ? build(messages, manual, { rules, entryOverrides, kindClassifier })
+      ? build(messages, manual, { rules, entryOverrides, kindClassifier, defaultAccounts })
       : firstPass;
 
   const userSamples: ClassifierSample[] = [];
@@ -129,6 +144,7 @@ function loadSnapshot() {
     entryOverrides,
     customCategories,
     accountLabels,
+    defaultAccounts,
     classifier,
     kindClassifier,
     loans,
@@ -158,6 +174,14 @@ export function useHisab(options?: HisabOptions) {
     db.getSetting('prompt_position') === 'bottom' ? 'bottom' : 'top',
   );
   const [mlEnabled, setMlEnabledState] = useState(() => db.getSetting('ml_enabled') !== '0');
+  const [hiddenAccounts, setHiddenAccountsState] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(db.getSetting('hidden_accounts') ?? '[]');
+      return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const [monthlyBudget, setMonthlyBudgetState] = useState(() => {
     const raw = Number(db.getSetting('monthly_budget') ?? '0');
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
@@ -357,6 +381,14 @@ export function useHisab(options?: HisabOptions) {
       setMlEnabledState(on);
       refresh();
     },
+    hiddenAccounts,
+    setAccountIncluded: (accountKey: string, included: boolean) => {
+      setHiddenAccountsState((prev) => {
+        const next = included ? prev.filter((k) => k !== accountKey) : prev.includes(accountKey) ? prev : [...prev, accountKey];
+        db.setSetting('hidden_accounts', JSON.stringify(next));
+        return next;
+      });
+    },
     monthlyBudget,
     setMonthlyBudget: (paisa: number) => {
       const clean = Math.max(0, Math.round(paisa));
@@ -462,6 +494,7 @@ export function useHisab(options?: HisabOptions) {
         nextNote,
         nextExcluded,
         nextKind,
+        prevOverride?.accountKey ?? null,
       );
 
       let createdLoanId: number | null = null;
@@ -503,9 +536,10 @@ export function useHisab(options?: HisabOptions) {
           token.prevOverride.note ?? null,
           token.prevOverride.excluded ?? null,
           token.prevOverride.kind ?? null,
+          token.prevOverride.accountKey ?? null,
         );
       } else {
-        db.saveEntryOverride(token.entryId, null, null, null, null, null);
+        db.saveEntryOverride(token.entryId, null, null, null, null, null, null);
       }
       if (token.createdLoanId !== null) db.deleteLoan(token.createdLoanId);
       if (token.prevSettledLoan) db.saveLoan(token.prevSettledLoan);
@@ -586,7 +620,15 @@ export function useHisab(options?: HisabOptions) {
       const id = db.saveManual(entry);
       if (category !== undefined) {
         const prev = db.getEntryOverrides().find((o) => o.entryId === `h${id}`);
-        db.saveEntryOverride(`h${id}`, category, prev?.label ?? null, prev?.note ?? null, prev?.excluded ?? null, prev?.kind ?? null);
+        db.saveEntryOverride(
+          `h${id}`,
+          category,
+          prev?.label ?? null,
+          prev?.note ?? null,
+          prev?.excluded ?? null,
+          prev?.kind ?? null,
+          entry.accountKey ?? prev?.accountKey ?? null,
+        );
       }
       refresh();
       return id;
@@ -621,6 +663,13 @@ export function useHisab(options?: HisabOptions) {
       db.saveAccountLabel(accountKey, label);
       refresh();
     },
+    setDefaultAccount: (scope: string, accountKey: string | null) => {
+      const next = readDefaultAccounts();
+      if (accountKey) next[scope] = accountKey;
+      else delete next[scope];
+      db.setSetting('default_app_accounts', JSON.stringify(next));
+      refresh();
+    },
     classify: ({
       entry,
       category,
@@ -640,12 +689,14 @@ export function useHisab(options?: HisabOptions) {
       const cleanCategory = category || null;
       const cleanNote = note?.trim() ? note.trim() : null;
       const cleanKind = kind ?? null;
-      const prevExcluded = db.getEntryOverrides().find((o) => o.entryId === entry.id)?.excluded ?? null;
+      const prevOv = db.getEntryOverrides().find((o) => o.entryId === entry.id);
+      const prevExcluded = prevOv?.excluded ?? null;
+      const prevAccount = prevOv?.accountKey ?? null;
       if (remember && entry.rawName.trim()) {
         db.saveRule(entry.rawName, cleanCategory, cleanLabel, cleanNote, cleanKind);
-        db.saveEntryOverride(entry.id, null, null, null, prevExcluded, null);
+        db.saveEntryOverride(entry.id, null, null, null, prevExcluded, null, prevAccount);
       } else {
-        db.saveEntryOverride(entry.id, cleanCategory, cleanLabel, cleanNote, prevExcluded, cleanKind);
+        db.saveEntryOverride(entry.id, cleanCategory, cleanLabel, cleanNote, prevExcluded, cleanKind, prevAccount);
       }
       refresh();
     },

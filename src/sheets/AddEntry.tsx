@@ -5,7 +5,7 @@ import { Platform, ScrollView, TextInput, View } from 'react-native';
 import type { StatusNotice } from '../components/StatusIsland';
 import { clock, dayTitle, plain } from '../format';
 import { type CustomCategory, Icon, OUT_CATEGORIES } from '../icons';
-import { amountFrom, type Direction, type Entry, guessWallet, type Kind, KIND_NAMES, type Manual, readSms, type Wallet } from '../parser';
+import { amountFrom, type AccountBalance, type Direction, type Entry, guessWallet, type Kind, KIND_NAMES, type Manual, readSms, type Wallet } from '../parser';
 import { useColors, WALLET_NAMES } from '../theme';
 import { Button, Chips, Fact, Panel, Sheet, T, Tap, Toggle } from '../ui';
 import type { AddPrefill } from '../useHisab';
@@ -53,18 +53,27 @@ type Props = {
   initialCategory?: string | null;
   customCategories: CustomCategory[];
   entries: Entry[];
+  accounts?: AccountBalance[];
+  accountLabels?: Record<string, string>;
+  defaultAccounts?: Record<string, string>;
   onSave: (entry: Manual, category?: string | null) => void;
   onNotify?: (notice: Omit<StatusNotice, 'id'>) => void;
   onClose: () => void;
 };
 
-export function AddEntry({ edit, prefill, initialCategory, customCategories, entries, onSave, onNotify, onClose }: Props) {
+export function AddEntry({ edit, prefill, initialCategory, customCategories, entries, accounts = [], accountLabels = {}, defaultAccounts = {}, onSave, onNotify, onClose }: Props) {
   const c = useColors();
   const [direction, setDirection] = useState<Direction>(edit?.direction ?? prefill?.direction ?? 'out');
   const [kind, setKind] = useState<Kind>(edit?.kind ?? prefill?.kind ?? 'payment');
   const [amount, setAmount] = useState(edit ? plain(edit.amount) : '');
   const [name, setName] = useState(edit?.name ?? '');
   const [wallet, setWallet] = useState<Wallet>(edit?.wallet ?? prefill?.wallet ?? 'cash');
+  const [accountKey, setAccountKey] = useState<string>(() => {
+    if (edit?.accountKey) return edit.accountKey;
+    const initW = edit?.wallet ?? prefill?.wallet ?? 'cash';
+    if (initW === 'cash') return '';
+    return defaultAccounts[initW] ?? '';
+  });
   const [fee, setFee] = useState(edit?.fee ? plain(edit.fee) : '');
   const [note, setNote] = useState(edit?.note ?? '');
   const [time, setTime] = useState(edit?.time ?? prefill?.time ?? Date.now());
@@ -76,6 +85,17 @@ export function AddEntry({ edit, prefill, initialCategory, customCategories, ent
 
   // A cash out is already money out. Spending that same cash must not be counted again.
   const asksCashOut = wallet === 'cash' && direction === 'out' && kind !== 'cashout';
+  const walletAccounts = wallet === 'cash' ? [] : accounts.filter((a) => a.wallet === wallet);
+  const effectiveAccountKey =
+    wallet === 'cash'
+      ? null
+      : walletAccounts.some((a) => a.key === accountKey)
+        ? accountKey
+        : walletAccounts.length === 1
+          ? walletAccounts[0].key
+          : walletAccounts.some((a) => a.key === defaultAccounts[wallet])
+            ? defaultAccounts[wallet]
+            : null;
 
   async function paste() {
     const text = (await Clipboard.getStringAsync()).trim();
@@ -129,6 +149,7 @@ export function AddEntry({ edit, prefill, initialCategory, customCategories, ent
         note: note.trim(),
         sms,
         counted: asksCashOut && fromCashOut ? 0 : 1,
+        accountKey: effectiveAccountKey,
       },
       direction === 'out' ? (category === 'auto' ? null : category) : undefined,
     );
@@ -255,8 +276,57 @@ export function AddEntry({ edit, prefill, initialCategory, customCategories, ent
         <T size={14} soft>
           {direction === 'out' ? 'Paid from' : 'Received in'}
         </T>
-        <Chips options={PLACES} value={wallet} onChange={setWallet} />
+        <Chips
+          options={PLACES}
+          value={wallet}
+          onChange={(next: Wallet) => {
+            setWallet(next);
+            const nextAccts = next === 'cash' ? [] : accounts.filter((a) => a.wallet === next);
+            const defKey = next === 'cash' ? '' : (defaultAccounts[next] ?? '');
+            setAccountKey(
+              nextAccts.length === 1
+                ? nextAccts[0].key
+                : nextAccts.some((a) => a.key === defKey)
+                  ? defKey
+                  : '',
+            );
+          }}
+        />
       </View>
+      {walletAccounts.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <T size={14} soft>
+            Account
+          </T>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
+            {walletAccounts.map((a) => {
+              const on = effectiveAccountKey === a.key;
+              const label = accountLabels[a.key] || a.label;
+              return (
+                <Tap
+                  key={a.key}
+                  label={label}
+                  selected={on}
+                  onPress={() => setAccountKey(on && walletAccounts.length > 1 ? '' : a.key)}
+                  style={{
+                    minHeight: 36,
+                    justifyContent: 'center',
+                    paddingHorizontal: 12,
+                    borderRadius: 99,
+                    borderWidth: 1,
+                    borderColor: on ? c.button : c.edge,
+                    backgroundColor: on ? c.button : c.panel,
+                  }}
+                >
+                  <T size={13} medium={on} color={on ? c.onButton : c.ink}>
+                    {label}
+                  </T>
+                </Tap>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
       <Panel style={{ paddingHorizontal: 14, borderRadius: 20 }}>
         <Fact first grow label="Name or number">

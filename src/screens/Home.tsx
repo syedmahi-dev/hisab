@@ -1,15 +1,18 @@
-import { memo, startTransition, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, TextInput, View } from 'react-native';
 import { barsFor, Chart } from '../chart';
 import { clock, dayTitle, money, monthKey, shortDay } from '../format';
 import { useT } from '../i18n';
 import { Icon } from '../icons';
 import { byCategory, byDay, EntryList, firstMonth, matchesQuery, totals } from '../lists';
-import type { Wallet } from '../parser';
+import { defaultAccountScope, type Wallet } from '../parser';
 import { iconTone, useColors, useThemeMode, WALLET_NAMES } from '../theme';
 import { animateLayout, Banner, Logo, Money, MonthBar, Panel, Reveal, T, Tap, Tile, useLayout, WalletBadge } from '../ui';
 import type { ScreenProps } from '../useHisab';
 import { EmptyMonth, NoMessages } from './Start';
+
+const HOME_PAGE = 15;
+const HOME_STEP = 25;
 
 type WalletCard = {
   id: string;
@@ -18,10 +21,13 @@ type WalletCard = {
   label: string;
   defaultLabel: string;
   isCard?: boolean;
+  isDefaultApp: boolean;
+  hiddenFromTotal: boolean;
   amount: number;
   time: number;
   estimated: boolean;
   deltaCount: number;
+  deltaAmount: number;
 };
 type FilterSelection = { id: string; key: string; wallet: Wallet } | null;
 
@@ -39,6 +45,9 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
     entries,
     accounts,
     accountLabels,
+    defaultAccounts,
+    hiddenAccounts,
+    unlinkedEntries,
     toCheck,
     canRead,
     allowed,
@@ -60,8 +69,13 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
   const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(HOME_PAGE);
   const themeSpin = useRef(new Animated.Value(0)).current;
   const maskFade = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    setVisibleCount(HOME_PAGE);
+  }, [month, walletFilter, query]);
 
   const shown = useMemo(
     () =>
@@ -80,7 +94,12 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
       }),
     [entries, month, walletFilter, query],
   );
-  const items = useMemo(() => byDay(shown), [shown]);
+  const visibleEntries = useMemo(
+    () => (query.trim() !== '' ? shown : shown.slice(0, visibleCount)),
+    [shown, query, visibleCount],
+  );
+  const items = useMemo(() => byDay(visibleEntries), [visibleEntries]);
+  const remainingCount = query.trim() !== '' ? 0 : Math.max(0, shown.length - visibleEntries.length);
   const topCategories = useMemo(
     () =>
       byCategory(
@@ -96,23 +115,34 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
   const months = useMemo(() => [...new Set(entries.map((e) => monthKey(e.time)))], [entries]);
 
   // One card per distinct SIM / bank A/C / card account (custom labels supported).
-  const walletCards: WalletCard[] = useMemo(
-    () =>
-      accounts.map((a) => ({
+  const walletCards: WalletCard[] = useMemo(() => {
+    const scopeCounts = new Map<string, number>();
+    for (const a of accounts) {
+      if (a.isCard) continue;
+      const sc = defaultAccountScope(a);
+      scopeCounts.set(sc, (scopeCounts.get(sc) ?? 0) + 1);
+    }
+    return accounts.map((a) => {
+      const sc = defaultAccountScope(a);
+      const isDefaultApp = !a.isCard && (scopeCounts.get(sc) ?? 0) > 1 && defaultAccounts[sc] === a.key;
+      return {
         id: a.key,
         key: a.key,
         wallet: a.wallet,
         label: accountLabels[a.key] || a.label,
         defaultLabel: a.label,
         isCard: a.isCard,
+        isDefaultApp,
+        hiddenFromTotal: hiddenAccounts.includes(a.key),
         amount: a.amount,
         time: a.time,
         estimated: a.estimated,
         deltaCount: a.deltaCount,
-      })),
-    [accounts, accountLabels],
-  );
-  const cashAccounts = useMemo(() => walletCards.filter((w) => !w.isCard), [walletCards]);
+        deltaAmount: a.deltaAmount,
+      };
+    });
+  }, [accounts, accountLabels, defaultAccounts, hiddenAccounts]);
+  const cashAccounts = useMemo(() => walletCards.filter((w) => !w.isCard && !w.hiddenFromTotal), [walletCards]);
   const total = useMemo(() => cashAccounts.reduce((all, w) => all + w.amount, 0), [cashAccounts]);
   const visibleAccounts = useMemo(
     () => (showAllAccounts || walletCards.length <= 3 ? walletCards : walletCards.slice(0, 3)),
@@ -303,7 +333,19 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
               {visibleAccounts.map((w) => {
                 const active = walletFilter?.id === w.id;
                 const when = freshnessWhen(w.time);
-                const freshness = w.estimated ? str.estTag(when) : str.smsTag(when);
+                const deltaStr =
+                  w.deltaAmount > 0 ? `+${money(w.deltaAmount)}` : w.deltaAmount < 0 ? `-${money(Math.abs(w.deltaAmount))}` : '';
+                const freshness = w.estimated
+                  ? deltaStr && !hidden
+                    ? str.estDeltaTag(deltaStr)
+                    : str.estTag(when)
+                  : str.smsTag(when);
+                const baseSubText = w.isCard
+                  ? `${str.cardTag} · ${freshness}`
+                  : w.hiddenFromTotal
+                    ? `${str.notInTotalTag} · ${freshness}`
+                    : freshness;
+                const subText = w.isDefaultApp ? `${str.defaultAppTag} · ${baseSubText}` : baseSubText;
                 return (
                   <Tap
                     key={w.id}
@@ -333,7 +375,7 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
                         )}
                       </View>
                       <T size={11.5} soft lines={1}>
-                        {w.isCard ? `${str.cardTag} · ${freshness}` : freshness}
+                        {subText}
                       </T>
                     </View>
                     <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '42%' }}>
@@ -361,6 +403,31 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
                 <T size={12.5} soft center>
                   {showAllAccounts ? str.showFewerAccounts : str.showMoreAccounts(walletCards.length - 3)}
                 </T>
+              </Tap>
+            )}
+            {unlinkedEntries.length > 0 && (
+              <Tap
+                label="Assign unlinked account entry"
+                onPress={() => open({ sheet: 'entry', id: unlinkedEntries[0].id })}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 36,
+                  marginTop: 4,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 12,
+                  backgroundColor: c.warningSoft,
+                }}
+              >
+                <Icon name="tocheck" size={14} color={c.warning} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T size={12} color={c.warning} lines={1}>
+                    {unlinkedEntries.length === 1 ? str.unlinkedOne : str.unlinkedMany(unlinkedEntries.length)}
+                  </T>
+                </View>
+                <Icon name="next" size={13} color={c.warning} />
               </Tap>
             )}
           </>
@@ -602,12 +669,64 @@ export const Home = memo(function Home({ hisab, month, setMonth, open, onOpenCat
         </Panel>
       )}
       {items.length === 0 && query.trim() === '' && !nothing && <EmptyMonth month={month} months={months} onGo={setMonth} />}
+      {items.length > 0 && (
+        <View style={{ paddingHorizontal: 8, paddingTop: 4, marginBottom: -8 }}>
+          <T size={15} medium>
+            {str.recentTransactions}
+          </T>
+        </View>
+      )}
     </View>
   );
+
+  const footer =
+    query.trim() === '' && (remainingCount > 0 || visibleCount > HOME_PAGE) ? (
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, paddingTop: 14 }}>
+        {remainingCount > 0 && (
+          <Tap
+            label={str.showMoreEntries(Math.min(HOME_STEP, remainingCount))}
+            onPress={() => setVisibleCount((prev) => prev + HOME_STEP)}
+            style={{
+              minHeight: 40,
+              justifyContent: 'center',
+              paddingHorizontal: 18,
+              borderRadius: 20,
+              borderWidth: 1,
+              borderColor: c.edge,
+              backgroundColor: c.panel,
+            }}
+          >
+            <T size={13.5} medium>
+              {str.showMoreEntries(remainingCount)}
+            </T>
+          </Tap>
+        )}
+        {visibleCount > HOME_PAGE && (
+          <Tap
+            label={str.showFewerEntries}
+            onPress={() => setVisibleCount(HOME_PAGE)}
+            style={{
+              minHeight: 40,
+              justifyContent: 'center',
+              paddingHorizontal: 16,
+              borderRadius: 20,
+              borderWidth: 1,
+              borderColor: c.edge,
+              backgroundColor: c.panel,
+            }}
+          >
+            <T size={13.5} soft>
+              {str.showFewerEntries}
+            </T>
+          </Tap>
+        )}
+      </View>
+    ) : null;
 
   return (
     <EntryList
       header={header}
+      footer={footer}
       items={items}
       customCategories={customCategories}
       classifier={classifier}

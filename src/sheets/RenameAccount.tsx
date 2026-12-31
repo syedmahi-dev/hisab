@@ -2,20 +2,35 @@ import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { useT } from '../i18n';
 import { useColors } from '../theme';
-import { Button, Sheet, T } from '../ui';
+import { Button, Panel, Sheet, T, Toggle } from '../ui';
 
 type Props = {
   accountKey: string;
   defaultLabel: string;
   currentLabel: string;
-  onSave: (label: string) => void;
+  isCard?: boolean;
+  includedInTotal: boolean;
+  canSetDefault?: boolean;
+  isDefaultApp?: boolean;
+  onSave: (label: string, includedInTotal: boolean, isDefaultApp: boolean) => void;
   onClose: () => void;
 };
 
-export function RenameAccount({ defaultLabel, currentLabel, onSave, onClose }: Props) {
+export function RenameAccount({
+  defaultLabel,
+  currentLabel,
+  isCard,
+  includedInTotal,
+  canSetDefault = false,
+  isDefaultApp = false,
+  onSave,
+  onClose,
+}: Props) {
   const c = useColors();
   const str = useT();
   const [text, setText] = useState(currentLabel);
+  const [included, setIncluded] = useState(includedInTotal);
+  const [defaultApp, setDefaultApp] = useState(isDefaultApp);
 
   return (
     <Sheet onClose={onClose}>
@@ -48,12 +63,36 @@ export function RenameAccount({ defaultLabel, currentLabel, onSave, onClose }: P
         }}
       />
 
+      {!isCard && (
+        <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T size={14.5}>{str.includeInTotal}</T>
+            <T size={12.5} soft>
+              {str.includeInTotalDesc}
+            </T>
+          </View>
+          <Toggle label={str.includeInTotal} value={included} onChange={setIncluded} accent={c.button} />
+        </Panel>
+      )}
+
+      {!isCard && canSetDefault && (
+        <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T size={14.5}>{str.defaultAppAccount}</T>
+            <T size={12.5} soft>
+              {str.defaultAppAccountDesc}
+            </T>
+          </View>
+          <Toggle label={str.defaultAppAccount} value={defaultApp} onChange={setDefaultApp} accent={c.button} />
+        </Panel>
+      )}
+
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Button
             quiet
             onPress={() => {
-              onSave('');
+              onSave('', included, defaultApp);
               onClose();
             }}
           >
@@ -63,7 +102,7 @@ export function RenameAccount({ defaultLabel, currentLabel, onSave, onClose }: P
         <View style={{ flex: 1 }}>
           <Button
             onPress={() => {
-              onSave(text.trim());
+              onSave(text.trim(), included, defaultApp);
               onClose();
             }}
           >

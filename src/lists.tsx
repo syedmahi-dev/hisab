@@ -411,6 +411,7 @@ const Slice = memo(function Slice({ first, last, children }: { first: boolean; l
 
 type EntryListProps = {
   header: ReactElement;
+  footer?: ReactElement | null;
   items: Item[];
   customCategories?: CustomCategory[];
   classifier?: Classifier;
@@ -424,6 +425,7 @@ type EntryListProps = {
 
 export function EntryList({
   header,
+  footer,
   items,
   customCategories,
   classifier,
@@ -446,12 +448,14 @@ export function EntryList({
     [tablet, contentMax],
   );
   const listHeader = useMemo(() => <View style={wrap}>{header}</View>, [wrap, header]);
+  const listFooter = useMemo(() => (footer ? <View style={wrap}>{footer}</View> : undefined), [wrap, footer]);
   return (
     <FlatList
       data={items}
       extraData={open}
       keyExtractor={(item) => item.key}
       ListHeaderComponent={listHeader}
+      ListFooterComponent={listFooter}
       initialNumToRender={12}
       maxToRenderPerBatch={10}
       windowSize={7}

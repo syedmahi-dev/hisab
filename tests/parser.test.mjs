@@ -60,10 +60,10 @@ const ENTRIES = [
     { direction: 'in', kind: 'received', name: '01800000067', amount: 1500, fee: 0 }],
   ['Rocket bill', '16216',
     'Tk.500.00 paid to "DEMO SCHOOL" ID: 2728, Bill No: 11, Txn ID: 7139000012, Date: 23-DEC-26 02:22:21 pm.',
-    { direction: 'out', kind: 'payment', name: 'DEMO SCHOOL', amount: 500, fee: 0, time: at('2026-12-23T14:22') }],
+    { direction: 'out', kind: 'payment', name: 'DEMO SCHOOL', amount: 500, fee: 0, time: Date.parse('2026-12-23T14:22:21+06:00') }],
   ['Rocket cash out', '16216',
     'B2C: Cash-Out to A/C: ***460 Tk2,000.00 Fee:Tk33.40, Your A/C Balance: Tk310.00.TxnId: 7139000013 Date:28-DEC-26 11:30:50 am.',
-    { direction: 'out', kind: 'cashout', name: '***460', amount: 2000, fee: 33.4, time: at('2026-12-28T11:30') }],
+    { direction: 'out', kind: 'cashout', name: '***460', amount: 2000, fee: 33.4, time: Date.parse('2026-12-28T11:30:50+06:00') }],
 ];
 
 for (const [name, sender, body, expected] of ENTRIES) {
@@ -714,4 +714,182 @@ test('multi-account bank splits by masked A/C suffix and excludes credit card li
   const cardAcct = accounts.find((a) => a.isCard);
   assert.ok(cardAcct);
   assert.equal(cardAcct.label, 'BRAC Bank Card ·•4321');
+});
+
+test('12-hour AM/PM slash dates, midnight sorting, and sub-minute live SMS ordering', () => {
+  const t1215am = Date.parse('2026-12-31T00:15:00+06:00');
+  const t0340am = Date.parse('2026-12-31T03:40:00+06:00');
+  const t034045am = Date.parse('2026-12-31T03:40:45+06:00');
+  const midnightMsg = sms(
+    'bKash',
+    'Payment Tk 100.00 to Midnight Cafe successful. Balance Tk 900.00. TrxID AM121501 at 31/12/2026 12:15 AM',
+    t1215am + 10000,
+  );
+  const earlyMsg = sms(
+    'bKash',
+    'Payment Tk 200.00 to Early Shop successful. Balance Tk 700.00. TrxID AM034001 at 31/12/2026 03:40 AM',
+    t0340am + 10000,
+  );
+  const newerSameMin = sms(
+    'bKash',
+    'Send Money Tk 50.00 to 01700009999 successful. Balance Tk 650.00. TrxID AM034002 at 31/12/2026 03:40 AM',
+    t034045am,
+  );
+  const { entries } = build([midnightMsg, earlyMsg, newerSameMin], []);
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].trxId, 'AM034002');
+  assert.equal(entries[1].trxId, 'AM034001');
+  assert.equal(entries[2].trxId, 'AM121501');
+});
+
+test('future-shifted timestamps are clamped to received time', () => {
+  const received = Date.parse('2026-12-31T03:40:00+06:00');
+  const futureDate = sms(
+    'bKash',
+    'Payment Tk 120.00 to Future Bug Shop successful. Balance Tk 500.00. TrxID FUT00001 at 31/12/2026 03:40 PM',
+    received,
+  );
+  const normalPrev = sms(
+    'bKash',
+    'Payment Tk 80.00 to Earlier Shop successful. Balance Tk 620.00. TrxID FUT00002 at 31/12/2026 03:20 AM',
+    received - 20 * 60_000,
+  );
+  const { entries } = build([futureDate, normalPrev], []);
+  const fut = entries.find((e) => e.trxId === 'FUT00001');
+  assert.ok(fut.time <= received + 15 * 60_000);
+  assert.equal(entries[0].trxId, 'FUT00001');
+});
+
+test('skipped OTP, reserved hold, and list dumps with Balance never overwrite anchors', () => {
+  const t0 = Date.parse('2026-12-30T10:00:00+06:00');
+  const real = sms(
+    'bKash',
+    'Payment Tk 100.00 to Real Shop successful. Fee Tk 0.00. Balance Tk 2,500.00. TrxID SKP00001 at 30/12/2026 10:00',
+    t0,
+  );
+  const otp = sms(
+    'bKash',
+    'Your OTP is 123456 for Payment Tk 500.00. Balance Tk 9,999.00.',
+    t0 + 60_000,
+  );
+  const hold = sms(
+    'bKash',
+    'Payment of Tk 300.00 is being reserved for Demo. Balance Tk 8,888.00. TrxID SKP00002 at 30/12/2026 10:02',
+    t0 + 120_000,
+  );
+  const { balances } = build([real, otp, hold], []);
+  assert.equal(balances.bkash.amount, 250000);
+  assert.equal(balances.bkash.estimated, false);
+});
+
+test('outgoing bank transfer keeps source account suffix and ignores recipient account', () => {
+  const xfer = sms(
+    'BRAC BANK',
+    'BDT 5,000.00 transferred to A/C ***9999 from Your A/C ***1234. Avl Bal BDT 20,000.00.',
+    Date.parse('2026-12-30T12:00:00+06:00'),
+  );
+  const { bankBalances, accounts } = build([xfer], []);
+  assert.equal(bankBalances.length, 1);
+  assert.equal(accounts[0].accountSuffix, '1234');
+  assert.equal(bankBalances[0].amount, 2000000);
+});
+
+test('debit card with Avl Bal stays in Total balance (isCard = false)', () => {
+  const debit = sms(
+    'CITY BANK',
+    'Your Debit Card ending 5544 debited BDT 1,000.00 at Unimart. Avl Bal: BDT 14,500.00.',
+    Date.parse('2026-12-30T14:00:00+06:00'),
+  );
+  const { accounts, balances } = build([debit], []);
+  assert.equal(accounts.length, 1);
+  assert.equal(accounts[0].isCard, false);
+  assert.equal(balances.bank.amount, 1450000);
+});
+
+test('bKash Add Money from bank debits bank balance when no bank SMS arrives, without double-debiting', () => {
+  const t0 = Date.parse('2026-12-30T10:00:00+06:00');
+  const bankAnchor = sms(
+    'AB BANK',
+    'Your A/C ***1111 credited BDT 10,000.00 from Salary. Avl Bal: BDT 20,000.00.',
+    t0,
+  );
+  const addMoney = sms(
+    'bKash',
+    'You have received deposit from iBanking of Tk 3,000.00 from AB BANK. Fee Tk 0.00. Balance Tk 5,000.00. TrxID ADD00001 at 30/12/2026 11:00',
+    t0 + 3600_000,
+  );
+  const rolled = build([bankAnchor, addMoney], []);
+  assert.equal(rolled.balances.bank.amount, 1700000);
+  assert.equal(rolled.balances.bank.estimated, true);
+  assert.equal(rolled.balances.bank.deltaAmount, -300000);
+  assert.equal(rolled.balances.bkash.amount, 500000);
+
+  // If the bank also sends its own debit SMS, do not subtract twice.
+  const bankDebit = sms(
+    'AB BANK',
+    'Your A/C ***1111 debited BDT 3,000.00 for transfer to bKash. Avl Bal: BDT 17,000.00.',
+    t0 + 3660_000,
+  );
+  const exact = build([bankAnchor, addMoney, bankDebit], []);
+  assert.equal(exact.balances.bank.amount, 1700000);
+  assert.equal(exact.balances.bank.estimated, false);
+  assert.equal(exact.balances.bank.deltaAmount, 0);
+});
+
+test('unlinkedEntries surfaces ambiguous multi-SIM notifications after earliest balance anchor', () => {
+  const t0 = Date.parse('2026-12-30T10:00:00+06:00');
+  const sim1 = {
+    ...sms('bKash', 'Payment Tk 100.00 to A. Balance Tk 1,000.00. TrxID UNL00001 at 30/12/2026 10:00', t0),
+    subId: 1,
+  };
+  const sim2 = {
+    ...sms('bKash', 'Payment Tk 200.00 to B. Balance Tk 2,000.00. TrxID UNL00002 at 30/12/2026 10:05', t0 + 300_000),
+    subId: 2,
+  };
+  const noSim = sms('bKash', 'Payment Successful\nYou have paid Tk 50.00 to Ambiguous Shop.', t0 + 600_000);
+  const { unlinkedEntries } = build([sim1, sim2, noSim], []);
+  assert.equal(unlinkedEntries.length, 1);
+  assert.equal(unlinkedEntries[0].name, 'Ambiguous Shop');
+});
+
+test('defaultAccounts routes no-subId bKash alerts to chosen SIM and lets per-entry overrides win', () => {
+  const t0 = Date.parse('2026-12-30T10:00:00+06:00');
+  const sim1 = {
+    ...sms('bKash', 'Payment Tk 100.00 to A. Balance Tk 1,000.00. TrxID DEF00001 at 30/12/2026 10:00', t0),
+    subId: 1,
+  };
+  const sim2 = {
+    ...sms('bKash', 'Payment Tk 200.00 to B. Balance Tk 2,000.00. TrxID DEF00002 at 30/12/2026 10:05', t0 + 300_000),
+    subId: 2,
+  };
+  const notif1 = sms('bKash', 'Payment Successful\nYou have paid Tk 50.00 to Coffee Shop.', t0 + 600_000);
+  const notif2 = sms('bKash', 'Payment Successful\nYou have paid Tk 150.00 to Book Shop.', t0 + 900_000);
+  const { accounts, unlinkedEntries } = build([sim1, sim2, notif1, notif2], [], {
+    defaultAccounts: { bkash: 'bkash:sub:1' },
+    entryOverrides: {
+      [`s${notif2.id}`]: { entryId: `s${notif2.id}`, category: null, label: null, accountKey: 'bkash:sub:2' },
+    },
+  });
+  const a1 = accounts.find((a) => a.key === 'bkash:sub:1');
+  const a2 = accounts.find((a) => a.key === 'bkash:sub:2');
+  assert.equal(a1.amount, 95000); // 1000 - 50
+  assert.equal(a1.deltaAmount, -5000);
+  assert.equal(a2.amount, 185000); // 2000 - 150 (override wins!)
+  assert.equal(a2.deltaAmount, -15000);
+  assert.equal(unlinkedEntries.length, 0);
+});
+
+test('defaultAccounts routes ambiguous bank notifications to the chosen bank account', () => {
+  const t0 = Date.parse('2026-12-30T10:00:00+06:00');
+  const a1 = sms('BRAC BANK', 'Your A/C ***1234 credited BDT 10,000.00. Avl Bal BDT 15,000.00.', t0);
+  const a2 = sms('BRAC BANK', 'Your A/C ***5678 debited BDT 1,000.00. Avl Bal BDT 8,000.00.', t0 + 60_000);
+  const notifNoSuffix = sms('BRAC BANK', 'Payment Successful\nPaid BDT 500.00 to Online Store.', t0 + 120_000);
+  const { accounts, unlinkedEntries } = build([a1, a2, notifNoSuffix], [], {
+    defaultAccounts: { 'bank:brac bank': 'bank:brac bank:1234' },
+  });
+  const acct1 = accounts.find((a) => a.key === 'bank:brac bank:1234');
+  const acct2 = accounts.find((a) => a.key === 'bank:brac bank:5678');
+  assert.equal(acct1.amount, 1450000);
+  assert.equal(acct2.amount, 800000);
+  assert.equal(unlinkedEntries.length, 0);
 });

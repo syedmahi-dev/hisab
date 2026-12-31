@@ -16,7 +16,7 @@ import type { PromptItem, QuickAction } from './src/context';
 import * as db from './src/db';
 import { monthKey, money, readable, shortDay } from './src/format';
 import { type Lang, LangProvider, useT } from './src/i18n';
-import { KIND_NAMES } from './src/parser';
+import { defaultAccountScope, KIND_NAMES } from './src/parser';
 import { Home } from './src/screens/Home';
 import { MoneyList } from './src/screens/MoneyList';
 import { Blocked, Reading, Welcome } from './src/screens/Start';
@@ -385,7 +385,9 @@ function Main() {
             loanTag={hisab.loanTags[entry.id]}
             accounts={hisab.accounts}
             accountLabels={hisab.accountLabels}
+            defaultAccounts={hisab.defaultAccounts}
             onSelectAccount={(accountKey) => hisab.setEntryAccount(entry.id, accountKey)}
+            onSetDefaultAccount={hisab.setDefaultAccount}
             onOpenLoans={() => setSheet({ sheet: 'loans' })}
             onClassify={() => setSheet({ sheet: 'classify', id: entry.id })}
             onToggleExcluded={(excluded) => hisab.setExcluded(entry.id, excluded)}
@@ -424,6 +426,9 @@ function Main() {
             initialCategory={sheet.edit?.category}
             customCategories={hisab.customCategories}
             entries={entries}
+            accounts={hisab.accounts}
+            accountLabels={hisab.accountLabels}
+            defaultAccounts={hisab.defaultAccounts}
             onSave={(saved, category) => {
               const savedId = hisab.save(saved, category);
               if (sheet.prefill?.pingKey) hisab.dismissPrompt(sheet.prefill.pingKey);
@@ -540,18 +545,37 @@ function Main() {
             onClose={close}
           />
         )}
-        {sheet?.sheet === 'account' && (
-          <RenameAccount
-            accountKey={sheet.key}
-            defaultLabel={sheet.defaultLabel}
-            currentLabel={hisab.accountLabels[sheet.key] ?? ''}
-            onSave={(label) => {
-              hisab.setAccountLabel(sheet.key, label);
-              notify({ kind: 'success', title: label ? `Renamed to ${label}` : 'Name reset' });
-            }}
-            onClose={close}
-          />
-        )}
+        {sheet?.sheet === 'account' && (() => {
+          const acct = hisab.accounts.find((a) => a.key === sheet.key);
+          const isIncluded = !hisab.hiddenAccounts.includes(sheet.key);
+          const scope = acct ? defaultAccountScope(acct) : sheet.key;
+          const sameScopeCount = acct
+            ? hisab.accounts.filter((a) => !a.isCard && defaultAccountScope(a) === scope).length
+            : 0;
+          const isDefApp = hisab.defaultAccounts[scope] === sheet.key;
+          return (
+            <RenameAccount
+              accountKey={sheet.key}
+              defaultLabel={sheet.defaultLabel}
+              currentLabel={hisab.accountLabels[sheet.key] ?? ''}
+              isCard={acct?.isCard}
+              includedInTotal={isIncluded}
+              canSetDefault={Boolean(acct && !acct.isCard && sameScopeCount > 1)}
+              isDefaultApp={isDefApp}
+              onSave={(label, nextIncluded, nextDefault) => {
+                hisab.setAccountLabel(sheet.key, label);
+                if (!acct?.isCard && nextIncluded !== isIncluded) {
+                  hisab.setAccountIncluded(sheet.key, nextIncluded);
+                }
+                if (acct && !acct.isCard && sameScopeCount > 1 && nextDefault !== isDefApp) {
+                  hisab.setDefaultAccount(scope, nextDefault ? sheet.key : null);
+                }
+                notify({ kind: 'success', title: label ? `Renamed to ${label}` : 'Account updated' });
+              }}
+              onClose={close}
+            />
+          );
+        })()}
         {sheet?.sheet === 'consent' && (
           <ReceiptConsent
             onAgree={() => {
